@@ -9232,7 +9232,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             String host = data.getHost();
             String path = data.getPath();
 
-            if (host != null && (host.equals("nicegram.me") || host.equals("nicegram.app"))) {
+            if (host != null && host.equals("nicegram.me")) {
                 if (path != null && path.length() > 1) {
                     path = path.substring(1);
                     if (path.startsWith("deeplink")) {

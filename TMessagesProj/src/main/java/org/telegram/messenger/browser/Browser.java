@@ -56,6 +56,7 @@ import java.lang.ref.WeakReference;
 import java.net.IDN;
 import java.net.URLEncoder;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -229,9 +230,17 @@ public class Browser {
             url.matches("^(https://)?t\\.me/iv\\??(/.*|$)") || // t.me/iv?
             url.matches("^(https://)?telegram\\.org/(blog|tour)(/.*|$)") || // telegram.org/blog, telegram.org/tour
             url.matches("^(https://)?fragment\\.com(/.*|$)") || // fragment.com
-            url.contains("https://nicegram.me") ||
-            url.contains("https://nicegram.app")
+            isNicegramUrl(url)
         );
+    }
+
+    private static boolean isNicegramUrl(String url) {
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        return "https".equalsIgnoreCase(scheme)
+            && host != null
+            && (host.equalsIgnoreCase("nicegram.me") || host.toLowerCase(Locale.US).endsWith(".nicegram.me"));
     }
 
     public static class Progress {
@@ -688,7 +697,6 @@ public class Browser {
 
     public static boolean isInternalUri(Uri uri, boolean all, boolean[] forceBrowser) {
         if (uri.toString().contains("https://nicegram.me/deeplink")
-                || uri.toString().contains("https://nicegram.app/deeplink")
                 || uri.toString().contains("ncg://")
         ) return true;
 

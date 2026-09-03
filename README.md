@@ -1,46 +1,71 @@
-## Telegram messenger for Android
+# Nicegram for Android
 
-[Telegram](https://telegram.org) is a messaging app with a focus on speed and security. It’s superfast, simple and free.
-This repo contains the official source code for [Telegram App for Android](https://play.google.com/store/apps/details?id=org.telegram.messenger).
+Nicegram for Android is an independent Telegram client built from the
+[Telegram for Android](https://github.com/DrKLO/Telegram) codebase. It preserves
+Telegram account and chat compatibility while adding Nicegram account management,
+privacy, productivity, translation, media, AI, and wallet integration surfaces.
 
-## Creating your Telegram Application
+- Product: [nicegram.me](https://nicegram.me)
+- Install: [Google Play](https://play.google.com/store/apps/details?id=app.nicegram)
+- APK: [latest public release](https://github.com/nicegram/Nicegram-Android/releases/latest/download/app.apk)
+- User documentation: [Nicegram Help Center](https://wiki.nicegram.me)
+- Upstream: [Telegram for Android](https://github.com/DrKLO/Telegram)
 
-We welcome all developers to use our API and source code to create applications on our platform.
-There are several things we require from **all developers** for the moment.
+Nicegram is not affiliated with Telegram.
 
-1. [**Obtain your own api_id**](https://core.telegram.org/api/obtaining_api_id) for your application.
-2. Please **do not** use the name Telegram for your app — or make sure your users understand that it is unofficial.
-3. Kindly **do not** use our standard logo (white paper plane in a blue circle) as your app's logo.
-3. Please study our [**security guidelines**](https://core.telegram.org/mtproto/security_guidelines) and take good care of your users' data and privacy.
-4. Please remember to publish **your** code too in order to comply with the licences.
+## Nicegram additions visible in this repository
 
-### API, Protocol documentation
+The public host project includes or integrates:
 
-Telegram API manuals: https://core.telegram.org/api
+- higher multi-account limits and account import/export entry points;
+- Double Bottom and hidden chats;
+- per-account quick replies;
+- voice-input, transcription, and translation helpers;
+- extra profile, message, folder, camera, and gallery controls;
+- forward-as-copy and round-video actions;
+- Nicegram deep links through `nicegram.me`;
+- entry points for AI, billing, wallet, dApps, placements, and account-session tools.
 
-MTproto protocol manuals: https://core.telegram.org/mtproto
+Several product domains are supplied through a separate composite build or backend
+service. Public host code does not prove that each feature is generally available.
+See the [platform matrix](https://wiki.nicegram.me/getting-started/availability)
+before describing a feature as shipped.
 
-### Compilation Guide
+## Requirements
 
-**Note**: In order to support [reproducible builds](https://core.telegram.org/reproducible-builds), this repo contains dummy release.keystore,  google-services.json and filled variables inside BuildVars.java. Before publishing your own APKs please make sure to replace all these files with your own.
+The versions currently declared by the project are:
 
-You will require Android Studio 2025.1.4, Android NDK 27.2.12479018 and Android SDK 36.
+- Android Studio 2025.1.4
+- Android NDK 27.2.12479018
+- Android SDK 36
+- minimum Android API 24
+- target Android API 36
 
-1. Clone the Telegram source code with its submodules:
-   ```bash
-   git clone --recursive --shallow-submodules https://github.com/DrKLO/Telegram.git Telegram
-   ```
-   In case you forgot the `--recursive` flag, change to the `Telegram` directory and run:
-   ```bash
-   git submodule init && git submodule update --init --recursive --depth=1
-   ```
-2. Copy your release.keystore into TMessagesProj/config
-3. Fill out RELEASE_KEY_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_STORE_PASSWORD in gradle.properties to access your  release.keystore
-4.  Go to https://console.firebase.google.com/, create two android apps with application IDs org.telegram.messenger and org.telegram.messenger.beta, turn on firebase messaging and download google-services.json, which should be copied to the same folder as TMessagesProj.
-5. Open the project in the Studio (note that it should be opened, NOT imported).
-6. Fill out values in TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java – there’s a link for each of the variables showing where and which data to obtain.
-7. You are ready to compile Telegram.
+## Get the code
 
-### Localization
+```bash
+git clone --recursive --shallow-submodules \
+  https://github.com/nicegram/Nicegram-Android.git
+cd Nicegram-Android
+```
 
-We moved all translations to https://translations.telegram.org/en/android/. Please use it.
+Open the repository root in Android Studio. Do not reuse the checked-in dummy or
+example credentials for a release. Create your own Telegram API ID, signing key,
+Firebase project, and application identity as required by the build variant.
+
+Some Nicegram feature modules referenced by the settings file are not part of the
+public checkout. A complete production build can therefore require Nicegram-private
+dependencies and configuration.
+
+## Telegram API and security
+
+- [Obtaining an API ID](https://core.telegram.org/api/obtaining_api_id)
+- [Telegram API documentation](https://core.telegram.org/api)
+- [MTProto documentation](https://core.telegram.org/mtproto)
+- [Security guidelines](https://core.telegram.org/mtproto/security_guidelines)
+
+## Licensing and trademarks
+
+Follow the license files in this repository and the upstream Telegram requirements.
+Do not publish an application using Nicegram or Telegram names, credentials, logos,
+or signing assets without the relevant permission.

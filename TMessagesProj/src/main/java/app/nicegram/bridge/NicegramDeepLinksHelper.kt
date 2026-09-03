@@ -21,7 +21,6 @@ class NicegramDeepLinksHelper @Inject constructor(
     companion object {
         private val ignoredDomains = listOf(
             "github.com",
-            "nicegram.app",
             "nicegram.me",
             "t.me",
             "telegram.me"
