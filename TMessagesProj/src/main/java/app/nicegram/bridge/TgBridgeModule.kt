@@ -2,9 +2,23 @@ package app.nicegram.bridge
 
 import app.nicegram.bridge.att.AttChatListPeersProviderImpl
 import app.nicegram.bridge.att.AttPeerUsernameResolverImpl
+import app.nicegram.bridge.calls.CallAvatarUiImpl
+import app.nicegram.bridge.calls.CallVideoUiImpl
+import app.nicegram.bridge.calls.TgCallsBridgeImpl
+import app.nicegram.bridge.calls.TgPushTokenBridgeImpl
+import app.nicegram.bridge.calls.TgWebRtcBridgeImpl
 import com.appvillis.core_domain.bridge.TgAppLockBridge
+import com.appvillis.core_domain.bridge.TgCallsBridge
+import com.appvillis.core_domain.bridge.TgChatExportBridge
+import com.appvillis.core_domain.bridge.TgContactsBridge
+import com.appvillis.core_domain.bridge.TgDataSharingBridge
+import com.appvillis.core_domain.bridge.TgMessagesHistoryBridge
 import com.appvillis.core_domain.bridge.TgNavigationBridge
+import com.appvillis.core_domain.bridge.TgPushTokenBridge
 import com.appvillis.core_domain.bridge.TgUserBridge
+import com.appvillis.core_domain.bridge.TgWebRtcBridge
+import com.appvillis.core_ui.contract.calls.CallAvatarUi
+import com.appvillis.core_ui.contract.calls.CallVideoUi
 import com.appvillis.core_network.UserLocaleProvider
 import com.appvillis.core_ui.domain.TgImagesLoader
 import com.appvillis.feature_attention_economy.bridge.AttChatListPeersProvider
@@ -83,4 +97,40 @@ interface TgBridgeBindsModule {
     @Binds
     @Singleton
     fun bindTgAppLockBridge(impl: TgAppLockBridgeImpl): TgAppLockBridge
+
+    @Binds
+    @Singleton
+    fun bindTgChatExportBridge(impl: TgChatExportBridgeImpl): TgChatExportBridge
+
+    @Binds
+    @Singleton
+    fun bindTgDataSharingBridge(impl: TgDataSharingBridgeImpl): TgDataSharingBridge
+
+    @Binds
+    @Singleton
+    fun bindTgMessagesHistoryBridge(impl: TgMessagesHistoryBridgeImpl): TgMessagesHistoryBridge
+
+    @Binds
+    @Singleton
+    fun bindTgContactsBridge(impl: TgContactsBridgeImpl): TgContactsBridge
+
+    @Binds
+    @Singleton
+    fun bindTgCallsBridge(impl: TgCallsBridgeImpl): TgCallsBridge
+
+    @Binds
+    @Singleton
+    fun bindTgPushTokenBridge(impl: TgPushTokenBridgeImpl): TgPushTokenBridge
+
+    @Binds
+    @Singleton
+    fun bindTgWebRtcBridge(impl: TgWebRtcBridgeImpl): TgWebRtcBridge
+
+    @Binds
+    @Singleton
+    fun bindCallVideoUi(impl: CallVideoUiImpl): CallVideoUi
+
+    @Binds
+    @Singleton
+    fun bindCallAvatarUi(impl: CallAvatarUiImpl): CallAvatarUi
 }

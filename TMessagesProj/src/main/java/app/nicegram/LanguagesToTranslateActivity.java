@@ -42,6 +42,14 @@ public class LanguagesToTranslateActivity extends BaseFragment implements Notifi
         this.dialogId = dialogId;
     }
 
+    private LanguagesToTranslateActivity() {
+        this.dialogId = null;
+    }
+
+    public static LanguagesToTranslateActivity forMessageTranslation() {
+        return new LanguagesToTranslateActivity();
+    }
+
     @Override
     public boolean onFragmentCreate() {
         fillLanguages();
@@ -108,8 +116,12 @@ public class LanguagesToTranslateActivity extends BaseFragment implements Notifi
                     localeInfo = sortedLanguages.get(position);
                 }
                 if (localeInfo != null) {
-                    PrefsHelper.INSTANCE.setTranslateLanguageToShortName(currentAccount, dialogId, localeInfo.shortName);
-                    getNotificationCenter().postNotificationName(NotificationCenter.translationLanguageChanged);
+                    if (dialogId == null) {
+                        PrefsHelper.INSTANCE.setMessageTranslationTarget(currentAccount, localeInfo.shortName);
+                    } else {
+                        PrefsHelper.INSTANCE.setTranslateLanguageToShortName(currentAccount, dialogId, localeInfo.shortName);
+                        getNotificationCenter().postNotificationName(NotificationCenter.translationLanguageChanged);
+                    }
                     finishFragment();
                 }
             } catch (Exception e) {
@@ -276,10 +288,13 @@ public class LanguagesToTranslateActivity extends BaseFragment implements Notifi
 
     private LocaleController.LocaleInfo getTranslateToLocaleInfo() {
         LocaleController.LocaleInfo translateLocale = null;
+        String selectedShortName = dialogId == null
+                ? PrefsHelper.INSTANCE.getMessageTranslationTarget(currentAccount)
+                : PrefsHelper.INSTANCE.getTranslateLanguageToShortName(currentAccount, dialogId);
         ArrayList<LocaleController.LocaleInfo> localesList = LocaleController.getInstance().languages;
         for (int a = 0, size = localesList.size(); a < size; a++) {
             LocaleController.LocaleInfo info = localesList.get(a);
-            if (info.shortName.equalsIgnoreCase(PrefsHelper.INSTANCE.getTranslateLanguageToShortName(currentAccount, dialogId))) {
+            if (info.shortName.equalsIgnoreCase(selectedShortName)) {
                 translateLocale = info;
                 break;
             }

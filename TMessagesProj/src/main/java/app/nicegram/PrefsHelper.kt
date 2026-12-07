@@ -7,8 +7,10 @@ import com.appvillis.core_analytics.AnalyticsTrackEvent
 import com.appvillis.nicegram.NicegramAssistantEntryPoint
 import com.appvillis.nicegram.NicegramPrefs
 import com.appvillis.nicegram.NicegramPrefs.PREF_FOREVER_COOL_DOWN
+import com.appvillis.nicegram.NicegramTranslationPrefs
 import dagger.hilt.EntryPoints
 import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.LocaleController
 import org.telegram.messenger.MessagesController
 import java.util.concurrent.TimeUnit
 import androidx.core.content.edit
@@ -22,6 +24,11 @@ object PrefsHelper {
             .getBoolean(NicegramPrefs.PREF_SHOW_PROFILE_ID, NicegramPrefs.PREF_SHOW_PROFILE_ID_DEFAULT)
     }
 
+    fun showContactsTab(currentAccount: Int): Boolean {
+        return MessagesController.getNicegramSettings(currentAccount)
+            .getBoolean(NicegramPrefs.PREF_SHOW_CONTACTS_TAB, NicegramPrefs.PREF_SHOW_CONTACTS_TAB_DEFAULT)
+    }
+
     fun showRegDate(currentAccount: Int): Boolean {
         return MessagesController.getNicegramSettings(currentAccount)
             .getBoolean(NicegramPrefs.PREF_SHOW_REG_DATE, NicegramPrefs.PREF_SHOW_REG_DATE_DEFAULT)
@@ -33,8 +40,29 @@ object PrefsHelper {
     }
 
     fun showQuickTranslateButton(currentAccount: Int): Boolean {
-        return MessagesController.getNicegramSettings(currentAccount)
-            .getBoolean(NicegramPrefs.PREF_QUICK_TRANSLATE, NicegramPrefs.PREF_QUICK_TRANSLATE_DEFAULT)
+        val prefs = MessagesController.getNicegramSettings(currentAccount)
+        NicegramTranslationPrefs.migrateQuickTranslate(prefs)
+        return prefs.getBoolean(NicegramPrefs.PREF_QUICK_TRANSLATE, NicegramPrefs.PREF_QUICK_TRANSLATE_DEFAULT)
+    }
+
+    fun getMessageTranslationTarget(currentAccount: Int): String =
+        NicegramTranslationPrefs.messageTranslationTarget(
+            MessagesController.getNicegramSettings(currentAccount),
+            LocaleController.getInstance().currentLocaleInfo.shortName
+        )
+
+    fun getMessageTranslationTargetLanguageCode(currentAccount: Int): String =
+        NicegramTranslationPrefs.messageTranslationTargetLanguageCode(
+            MessagesController.getNicegramSettings(currentAccount),
+            LocaleController.getInstance().currentLocale.language
+        )
+
+    fun setMessageTranslationTarget(currentAccount: Int, language: String) {
+        NicegramTranslationPrefs.setMessageTranslationTarget(
+            MessagesController.getNicegramSettings(currentAccount),
+            language,
+            LocaleController.getInstance().currentLocaleInfo.shortName
+        )
     }
 
     fun enableStartWithRearCamera(currentAccount: Int): Boolean {

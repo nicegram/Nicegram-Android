@@ -487,6 +487,12 @@ void initWebRTC(JNIEnv *env) {
     FinalStateInitMethod = env->GetMethodID(FinalStateClass, "<init>", "([BLjava/lang/String;Lorg/telegram/messenger/voip/Instance$TrafficStats;Z)V");
 }
 
+// region ng NCG-13520: initialise WebRTC for Nicegram calls
+JNIEXPORT void JNICALL Java_org_telegram_messenger_voip_NativeInstance_ngInitWebRtc(JNIEnv *env, jclass clazz) {
+    initWebRTC(env);
+}
+// endregion ng NCG-13520
+
 extern "C"
 JNIEXPORT jlong JNICALL Java_org_telegram_messenger_voip_NativeInstance_makeGroupNativeInstance(JNIEnv *env, jclass clazz, jobject instanceObj, jstring logFilePath, jboolean highQuality, jlong videoCapturer, jboolean screencast, jboolean noiseSupression, jboolean conference) {
     initWebRTC(env);

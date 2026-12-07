@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Context
 import com.google.android.play.core.review.ReviewManagerFactory
 import dagger.hilt.EntryPoints
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 object ReviewHelper {
@@ -13,12 +16,29 @@ object ReviewHelper {
 
     private var wasShownThisSession = false
 
+    private var premiumSpecialOfferThisSession = false
+
     fun launchReview(activity: Activity) {
-        if (entryPoint(activity).nicegramSessionCounter().sessionsCount != SHOW_REVIEW_ON_SESSION && !wasShownThisSession) {
+        val ep = entryPoint(activity)
+        val sessionsCount = ep.nicegramSessionCounter().sessionsCount
+        if (sessionsCount != SHOW_REVIEW_ON_SESSION && !wasShownThisSession) {
             return
         }
+        if (premiumSpecialOfferThisSession) return
         wasShownThisSession = true
 
+        ep.appScope().launch(CoroutineExceptionHandler { _, throwable -> Timber.e(throwable) }) {
+            if (ep.getPremiumSpecialOfferUseCase()(sessionsCount) != null) {
+                premiumSpecialOfferThisSession = true
+                return@launch
+            }
+            withContext(ep.dispatchersProvider().main()) {
+                if (!activity.isFinishing && !activity.isDestroyed) requestReview(activity)
+            }
+        }
+    }
+
+    private fun requestReview(activity: Activity) {
         val manager = ReviewManagerFactory.create(activity)
         val request = manager.requestReviewFlow()
 

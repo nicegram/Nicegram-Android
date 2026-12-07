@@ -54,6 +54,8 @@ object AccountsExportHelper {
     // region Public API / registration
     @JvmStatic
     fun registerResultCallbacks(activity: FragmentActivity) {
+        RecommendedPrivacyHelper.applyForImportedAccounts()
+
         exportZipLauncher = activity.registerForActivityResult(
             ActivityResultContracts.CreateDocument("application/zip")
         ) { uri: Uri? ->
@@ -516,6 +518,7 @@ object AccountsExportHelper {
         mode: Mode,
     ): List<Account> {
         val result = mutableListOf<Account>()
+        val importedUserIds = mutableListOf<Long>()
         val onlyReturn = mode == Mode.ONLY_RETURN
 
         val context = ApplicationLoader.applicationContext
@@ -622,6 +625,7 @@ object AccountsExportHelper {
                 uc.saveConfig(true)
                 Timber.d("After setCurrentUser: slot=$accountIndex isClientActivated=${uc.isClientActivated} clientUserId=${uc.clientUserId}")
                 MessagesController.getInstance(accountIndex).putUser(user, false)
+                importedUserIds += uc.clientUserId
 
                 exportAccountsEp(activity).saveExportedAccountsUseCase().invoke(listOf(id))
             } catch (e: Exception) {
@@ -629,6 +633,7 @@ object AccountsExportHelper {
             }
         }
 
+        RecommendedPrivacyHelper.markImportedAccounts(importedUserIds)
         return result
     }
 

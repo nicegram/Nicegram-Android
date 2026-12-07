@@ -3,7 +3,10 @@ package com.appvillis.nicegram
 object NicegramPrefs {
     const val PREF_SHOW_REG_DATE = "ShowRegistrationDate"
     const val PREF_SHOW_PROFILE_ID = "ShowProfileId"
+    const val PREF_SHOW_CONTACTS_TAB = "ShowContactsTab"
     const val PREF_QUICK_TRANSLATE = "ShowQuickTranslate"
+    const val PREF_QUICK_TRANSLATE_MIGRATED = "ShowQuickTranslateMigrated"
+    const val PREF_MESSAGE_TRANSLATION_TARGET = "MessageTranslationTarget"
     const val PREF_START_WITH_REAR_CAMERA = "EnableStartWithRearCamera"
     const val PREF_DOWNLOAD_VIDEOS_TO_GALLERY = "ShowDownloadVideosToGallery"
     const val PREF_HIDE_PHONE_NUMBER = "HidePhoneNumber"
@@ -18,7 +21,8 @@ object NicegramPrefs {
 
     const val PREF_SHOW_REG_DATE_DEFAULT = true
     const val PREF_SHOW_PROFILE_ID_DEFAULT = true
-    const val PREF_QUICK_TRANSLATE_DEFAULT = false
+    const val PREF_SHOW_CONTACTS_TAB_DEFAULT = true
+    const val PREF_QUICK_TRANSLATE_DEFAULT = true
     const val PREF_SAVE_FOLDER_ON_EXIT_DEFAULT = true
     const val PREF_SAVED_FOLDER_DEFAULT = -1
     const val PREF_START_WITH_REAR_CAMERA_DEFAULT = false

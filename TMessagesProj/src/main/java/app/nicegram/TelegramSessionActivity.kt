@@ -3,11 +3,12 @@ package app.nicegram
 import android.content.Context
 import android.view.MotionEvent
 import android.view.View
+import androidx.compose.ui.graphics.toArgb
 import com.appvillis.assistant_core.navigation.NavigatorEntryPoint
 import com.appvillis.assistant_core.navigation.host.TelegramFragmentHost
 import com.appvillis.core_navigation.TelegramSessionRoute
+import com.appvillis.core_ui.styles.AppColors
 import dagger.hilt.android.EntryPointAccessors
-import org.telegram.messenger.AndroidUtilities
 import org.telegram.ui.ActionBar.ActionBar
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.Theme
@@ -26,7 +27,6 @@ class TelegramSessionActivity(private val source: String) : BaseFragment() {
                 activity = parentActivity,
                 root = TelegramSessionRoute.Shop(source),
                 darkTheme = Theme.isCurrentThemeDark(),
-                statusBarHeightPx = AndroidUtilities.statusBarHeight,
                 onClose = { finishFragment() },
             )
             .also { host = it }
@@ -55,4 +55,12 @@ class TelegramSessionActivity(private val source: String) : BaseFragment() {
     override fun isSwipeBackEnabled(event: MotionEvent?): Boolean = host?.isSwipeBackEnabled ?: true
 
     override fun isLightStatusBar(): Boolean = !Theme.isCurrentThemeDark()
+
+    @Deprecated("Deprecated in Java")
+    override fun isSupportEdgeToEdge(): Boolean = true
+
+    override fun drawEdgeNavigationBar(): Boolean = false
+
+    override fun getNavigationBarColor(): Int =
+        (if (Theme.isCurrentThemeDark()) AppColors.ngDark else AppColors.ngLight).backgroundPrimary.toArgb()
 }

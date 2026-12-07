@@ -1,20 +1,26 @@
 package app.nicegram
 
 import android.graphics.drawable.Drawable
-import app.nicegram.bridge.TgBridgeEntryPoint
-import com.appvillis.core_network.data.body.ChannelInfoRequest
+import com.appvillis.feature_nicegram_client.domain.collector.CollectedMessage
 import com.appvillis.feature_nicegram_client.NicegramClientHelper
-import com.appvillis.feature_nicegram_client.domain.CollectGroupInfoUseCase
 import com.appvillis.feature_nicegram_client.domain.CollectGroupInfoUseCase.Geo
 import com.appvillis.feature_nicegram_client.domain.CollectGroupInfoUseCase.GroupCollectInfoData
 import com.appvillis.feature_nicegram_client.domain.CollectGroupInfoUseCase.InviteLink
 import com.appvillis.feature_nicegram_client.domain.CollectGroupInfoUseCase.Restriction
+import com.appvillis.feature_nicegram_client.domain.collector.ChannelParseOutcome
+import com.appvillis.feature_nicegram_client.domain.collector.HistoryWindow
+import com.appvillis.feature_nicegram_client.domain.collector.MessageSelector
+import com.appvillis.core_domain.usecase.call
 import com.appvillis.nicegram.NicegramAssistantEntryPoint
 import dagger.hilt.EntryPoints
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.ChatObject
 import org.telegram.messenger.LanguageDetector
@@ -27,30 +33,28 @@ import org.telegram.tgnet.TLObject
 import org.telegram.tgnet.TLRPC
 import org.telegram.tgnet.TLRPC.Chat
 import org.telegram.tgnet.TLRPC.ChatFull
-import org.telegram.tgnet.TLRPC.Message
-import org.telegram.tgnet.TLRPC.TL_channel
 import org.telegram.tgnet.TLRPC.TL_channelLocation
 import org.telegram.tgnet.TLRPC.TL_chat
 import org.telegram.tgnet.TLRPC.TL_chatInviteExported
-import org.telegram.tgnet.TLRPC.TL_chatPhoto
 import org.telegram.tgnet.TLRPC.TL_error
 import org.telegram.tgnet.TLRPC.TL_messages_exportedChatInvites
 import org.telegram.tgnet.TLRPC.TL_messages_getExportedChatInvites
 import org.telegram.tgnet.TLRPC.User
 import org.telegram.ui.ChatActivity
 import timber.log.Timber
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
-import kotlin.random.Random
+import kotlin.coroutines.resumeWithException
+import kotlin.time.Duration.Companion.seconds
 
 object NicegramGroupCollectHelper {
+    private const val GROUP_MESSAGES_FETCH_LIMIT = 50
+    private val LANGUAGE_DETECT_TIMEOUT = 5.seconds
+    private val RECOMMENDATIONS_RETRY_DELAY = 1.5.seconds
+    private const val MIN_TEXT_LENGTH_FOR_LANG_DETECT = 16
+
     private fun entryPoint() =
         EntryPoints.get(ApplicationLoader.applicationContext, NicegramAssistantEntryPoint::class.java)
-
-    private fun tgBridgeEntryPoint() =
-        EntryPoints.get(ApplicationLoader.applicationContext, TgBridgeEntryPoint::class.java)
 
     fun tryToCollectChannelInfo(
         currentAccount: Int,
@@ -75,16 +79,17 @@ object NicegramGroupCollectHelper {
                     connectionsManager,
                     userConfig,
                     chatInfo,
-                    avatarDrawable,
                     getTranslationTextCallback
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.tag("ChannelInfo").e("Error collecting channel info e=$e")
             }
         }
     }
 
-    suspend fun tryToCollectChannelInfoSuspend(
+    private suspend fun tryToCollectChannelInfoSuspend(
         currentAccount: Int,
         currentChat: Chat?,
         currentUser: User?,
@@ -93,14 +98,13 @@ object NicegramGroupCollectHelper {
         connectionsManager: ConnectionsManager,
         userConfig: UserConfig,
         chatInfo: ChatFull?,
-        avatarDrawable: Drawable?,
         getTranslationTextCallback: (MessageObject) -> String?
     ) {
         val collectGroupInfoUseCase = entryPoint().collectGroupInfoUseCase()
 
         if (currentChat == null) {
-            if (currentUser != null) {
-                //tryCollectBotInfo(currentUser, avatarDrawable, currentAccount)
+            if (currentUser != null && currentUser.bot) {
+                entryPoint().shareBotOnOpeningUseCase()(currentUser.id)
             }
             return
         }
@@ -120,430 +124,52 @@ object NicegramGroupCollectHelper {
             return
         }
 
-        messagesController.getChannelRecommendations(-currentChat.id)       // preload recommendation
+        messagesController.getChannelRecommendations(-currentChat.id)
 
-        val messages = loadLatestMessagesInternal(currentAccount, -currentChat.id, isTopic)
+        val isBroadcast = ChatObject.isChannelAndNotMegaGroup(currentChat)
+        val fetchLimit = if (isBroadcast) collectGroupInfoUseCase.historyWindow.limit else GROUP_MESSAGES_FETCH_LIMIT
+        val messages = loadLatestMessagesInternal(currentAccount, -currentChat.id, isTopic, count = fetchLimit)
+            .filter { it.messageOwner != null && it.messageOwner.id != 0 }
 
-        var msgForLangDetect: String? = null
-        val filteredMessages =
-            messages.filter { it.messageOwner != null && it.messageOwner.id != 0 && it.messageOwner.from_id != null } // filtered system and Ad's messages
-        for (message in filteredMessages) { // searching for message with length of 16 or more to detect channel lang
-            if (!message.isOut) {
-                val textToTranslate = getTranslationTextCallback(message)
-                if (textToTranslate != null && textToTranslate.length >= 16) {
-                    msgForLangDetect = textToTranslate
-                    break
-                }
-            }
-        }
-        if (msgForLangDetect == null && filteredMessages.isNotEmpty()) {
-            for (message in filteredMessages) {
-                if (!message.isOut) {
-                    val textToTranslate = getTranslationTextCallback(message)
-                    if (textToTranslate != null) {
-                        msgForLangDetect = textToTranslate
-                        break
-                    }
-                }
-            }
-        }
-        if (msgForLangDetect != null) {
-            LanguageDetector.detectLanguage(msgForLangDetect, { str: String? ->
-                getInviteLinksAndCollect(
-                    str,
-                    currentChat,
-                    messagesController,
-                    connectionsManager,
-                    userConfig,
-                    chatInfo,
-                    avatarDrawable,
-                    getTypeKey(currentChat),
-                    filteredMessages,
-                )
-            }) { e: Exception? ->
-                getInviteLinksAndCollect(
-                    null,
-                    currentChat,
-                    messagesController,
-                    connectionsManager,
-                    userConfig,
-                    chatInfo,
-                    avatarDrawable,
-                    getTypeKey(currentChat),
-                    filteredMessages,
-                )
-            }
-        }
-    }
+        val incoming = messages.filter { !it.isOut }
+        val msgForLangDetect = incoming.firstNotNullOfOrNull { message ->
+            getTranslationTextCallback(message)?.takeIf { it.length >= MIN_TEXT_LENGTH_FOR_LANG_DETECT }
+        } ?: incoming.firstNotNullOfOrNull { getTranslationTextCallback(it) } ?: return
 
-    sealed class MoreChatFull {
-        class Data(
-            val tlrpcChatFull: TLRPC.TL_messages_chatFull,
-            val lang: String?,
-            val type: String,
-            val similarChannels: List<Chat>,
-            val messages: List<Message>?,
-        ) : MoreChatFull()
+        val lang = detectLanguage(msgForLangDetect)
+        val invites = getInviteLinks(currentChat, messagesController, connectionsManager, userConfig)
+        val similarChannels = getSimilarChannelsWithRetry(currentChat, messagesController)
 
-        class Error(
-            val username: String,
-            val error: String,
-        ) : MoreChatFull()
-    }
-
-    private val collectInProgress = AtomicBoolean(false)
-
-    fun tryToCollectGroupPack(currentAccount: Int) {
-        if (NicegramClientHelper.preferences?.canShareChannels != true) return
-
-        val collectGroupInfoUseCase = entryPoint().collectGroupInfoUseCase()
-        if (!collectGroupInfoUseCase.canCollectGroupPack()) return
-
-        if (collectInProgress.get()) return
-        collectInProgress.set(true)
-
-        entryPoint().appScope().launch(Dispatchers.IO) {
-            try {
-                val usernamesForParsing = collectGroupInfoUseCase.getGroupsUsernameForCollect()
-                val usernames = usernamesForParsing.usernames
-                val channelInfoList = collectChannelsInfo(currentAccount, usernames)
-
-                val prepareMessagesUseCase = tgBridgeEntryPoint().prepareMessagesUseCase()
-                val dataList = channelInfoList.filterIsInstance<MoreChatFull.Data>()
-                val uploadedMap = prepareMessagesUseCase.preloadAndUploadAllMedia(dataList, currentAccount)
-
-                val groupInfo = channelInfoList.map { info ->
-                    when (info) {
-                        is MoreChatFull.Data -> {
-                            val messagesInfo = prepareMessagesUseCase.prepare(
-                                chatId = info.tlrpcChatFull.full_chat.id,
-                                messages = info.messages,
-                                chats = info.tlrpcChatFull.chats,
-                                users = info.tlrpcChatFull.users,
-                                uploadedMap = uploadedMap,
-                            )
-
-                            info.tlrpcChatFull.mapToInfo(
-                                lang = info.lang,
-                                type = info.type,
-                                channelRecommendations = info.similarChannels,
-                                messagesInfo = messagesInfo
-                            )
-                        }
-
-                        is MoreChatFull.Error -> {
-                            CollectGroupInfoUseCase.GroupCollectInfoData.CollectInfoErrorData(
-                                username = info.username,
-                                error = info.error,
-                            )
-                        }
-                    }
-
-                }
-                collectGroupInfoUseCase.collectGroupsInfo(groupInfo, usernamesForParsing.requestId)
-            } catch (e: Exception) {
-                Timber.e(e)
-            } finally {
-                collectInProgress.set(false)
-            }
-        }
-    }
-
-    private suspend fun collectChannelsInfo(currentAccount: Int, usernames: List<String>): List<MoreChatFull> {
-        val channelInfoList = mutableListOf<MoreChatFull>()
-        val requestSet = mutableSetOf<String>()
-        val startRequestsTime = System.currentTimeMillis()
-        val throttling = TimeUnit.SECONDS.toMillis(60)
-
-        usernames.forEach { username ->
-            requestSet.add(username)
-            collectInfoForUsername(currentAccount, username, channelInfoList, requestSet)
-
-            if (username != usernames.last()) delay(Random.nextLong(1000, 2000 + 1))
-        }
-
-        do {
-            delay(1000)
-        } while (requestSet.isNotEmpty() && (System.currentTimeMillis() - startRequestsTime < throttling))
-        return channelInfoList
-    }
-
-    private fun collectInfoForUsername(
-        currentAccount: Int,
-        username: String,
-        channelInfoList: MutableList<MoreChatFull>,
-        requestSet: MutableSet<String>
-    ) {
-        resolveUsername(currentAccount, username, onSuccess = { resolvedPeer ->
-            getFullChannelInfo(currentAccount, resolvedPeer, onSuccess = { chatFull ->
-                handleSuccessfulChannelInfo(currentAccount, username, chatFull, channelInfoList, requestSet)
-            }, onError = { error ->
-                error.logError()
-                channelInfoList.add(MoreChatFull.Error(username, error.message))
-                requestSet.remove(username)
-            })
-        }, onError = { error ->
-            error.logError()
-            channelInfoList.add(MoreChatFull.Error(username, error.message))
-            requestSet.remove(username)
-        })
-    }
-
-    private fun resolveUsername(
-        currentAccount: Int,
-        username: String,
-        onSuccess: (TLRPC.TL_contacts_resolvedPeer) -> Unit,
-        onError: (Error) -> Unit
-    ) {
-        val resolveReq = TLRPC.TL_contacts_resolveUsername().apply {
-            this.username = username
-        }
-
-        ConnectionsManager.getInstance(currentAccount)
-            .sendRequest(resolveReq) { response: TLObject?, error: TL_error? ->
-                if (error != null) {
-                    onError(Error.ServerError(error.code, error.text))
-                } else if (response is TLRPC.TL_contacts_resolvedPeer) {
-                    onSuccess(response)
-                } else onError(Error.InternalError("No resolved data"))
-            }
-    }
-
-    private fun getFullChannelInfo(
-        currentAccount: Int,
-        resolvedPeer: TLRPC.TL_contacts_resolvedPeer,
-        onSuccess: (TLRPC.TL_messages_chatFull) -> Unit,
-        onError: (Error) -> Unit
-    ) {
-        try {
-            val firstChat = resolvedPeer.chats.first()
-
-            val channelReq = if (firstChat is TL_channel) TLRPC.TL_channels_getFullChannel().apply {
-                channel = TLRPC.TL_inputChannel().apply {
-                    channel_id = firstChat.id
-                    access_hash = firstChat.access_hash
-                }
-            } else TLRPC.TL_messages_getFullChat().apply {
-                chat_id = firstChat.id
-            }
-
-            ConnectionsManager.getInstance(currentAccount)
-                .sendRequest(channelReq) { response: TLObject?, error: TL_error? ->
-                    if (error != null) {
-                        onError(Error.ServerError(error.code, error.text))
-                    } else if (response is TLRPC.TL_messages_chatFull) {
-                        onSuccess(response)
-                    } else onError(Error.InternalError("Error getting channel info"))
-                }
-        } catch (e: Exception) {
-            Timber.e(e)
-            onError(Error.InternalError(e.message ?: "Error getting channel info"))
-        }
-    }
-
-    private fun handleSuccessfulChannelInfo(
-        currentAccount: Int,
-        username: String,
-        chatFull: TLRPC.TL_messages_chatFull,
-        channelInfoList: MutableList<MoreChatFull>,
-        requestSet: MutableSet<String>
-    ) {
-        val firstChat = chatFull.chats.first()
-        val type = getTypeKey(firstChat)
-
-        getMessagesHistory(currentAccount, firstChat, onSuccess = { lastMsgLanguage, messages ->
-            handleChannelRecommendations(
-                currentAccount,
-                firstChat,
-                chatFull,
-                lastMsgLanguage,
-                type,
-                channelInfoList,
-                requestSet,
-                username,
-                messages = messages,
-            )
-        }, onError = { error, messages ->
-            error.logError()
-            handleChannelRecommendations(
-                currentAccount,
-                firstChat,
-                chatFull,
-                null,
-                type,
-                channelInfoList,
-                requestSet,
-                username,
-                messages = messages,
-            )
-        })
-    }
-
-    private fun handleChannelRecommendations(
-        currentAccount: Int,
-        chat: TLRPC.Chat,
-        chatFull: TLRPC.TL_messages_chatFull,
-        lang: String?,
-        type: String,
-        channelInfoList: MutableList<MoreChatFull>,
-        requestSet: MutableSet<String>,
-        username: String,
-        messages: List<TLRPC.Message>?,
-    ) {
-        getSimilarChannels(currentAccount, chat, onSuccess = { channelRecommendations ->
-            addChannelInfo(
-                chatFull,
-                lang,
-                type,
-                channelInfoList,
-                requestSet,
-                username,
-                channelRecommendations,
-                messages = messages,
-            )
-        }, onError = { error ->
-            error.logError()
-            addChannelInfo(
-                chatFull,
-                lang,
-                type,
-                channelInfoList,
-                requestSet,
-                username,
-                channelRecommendations = emptyList(),
-                messages = messages,
-            )
-        })
-    }
-
-    private fun addChannelInfo(
-        chatFull: TLRPC.TL_messages_chatFull,
-        lang: String?,
-        type: String,
-        channelInfoList: MutableList<MoreChatFull>,
-        requestSet: MutableSet<String>,
-        username: String,
-        channelRecommendations: List<Chat>,
-        messages: List<Message>?,
-    ) {
-        channelInfoList.add(
-            MoreChatFull.Data(
-                chatFull,
-                lang = lang,
-                type = type,
-                similarChannels = channelRecommendations,
-                messages = messages
-            )
+        collectChannelInfo(
+            lang = lang,
+            invites = invites,
+            currentChat = currentChat,
+            chatInfo = chatInfo,
+            isBroadcast = isBroadcast,
+            similarChannels = similarChannels,
+            messages = messages,
         )
-        requestSet.remove(username)
     }
 
-    private fun getMessagesHistory(
-        currentAccount: Int,
-        chat: TLRPC.Chat,
-        onSuccess: (lastMsgLanguage: String?, messages: List<Message>) -> Unit,
-        onError: (Error, messages: List<Message>?) -> Unit
-    ) {
-        val messagesReq = TLRPC.TL_messages_getHistory().apply {
-            peer = TLRPC.TL_inputPeerChannel().apply {
-                channel_id = chat.id
-                access_hash = chat.access_hash
-            }
-            limit = 50      // Request 50, BUT then take only the X most relevant ones (taking groupId into account).
-        }
-
-        ConnectionsManager.getInstance(currentAccount)
-            .sendRequest(messagesReq) { response: TLObject?, error: TL_error? ->
-                if (error != null) {
-                    onError(Error.ServerError(error.code, error.text), null)
-                } else if (response is TLRPC.messages_Messages) {
-                    val messages = response.messages
-                    val messageForTranslate = getSuitableTextForTranslate(messages)
-                    LanguageDetector.detectLanguage(
-                        messageForTranslate,
-                        { str ->
-                            onSuccess(str, messages)
-                        }, {
-                            onError(Error.InternalError("Error while detect language"), messages)
-                        })
-
-                } else onError(Error.InternalError("Error getting messages history"), null)
-            }
-    }
-
-    private fun getSimilarChannels(
-        currentAccount: Int,
-        chat: TLRPC.Chat,
-        onSuccess: (similarChannels: List<Chat>) -> Unit,
-        onError: (Error) -> Unit
-    ) {
-        try {
-            val channelRecomReq = TLRPC.TL_channels_getChannelRecommendations().apply {
-                channel = TLRPC.TL_inputChannel().apply {
-                    channel_id = chat.id
-                    access_hash = chat.access_hash
-                }
-            }
-            ConnectionsManager.getInstance(currentAccount)
-                .sendRequest(channelRecomReq) { response: TLObject?, error: TL_error? ->
-                    if (error != null) {
-                        onError(Error.ServerError(error.code, error.text))
-                    } else if (response is TLRPC.messages_Chats) {
-                        val chats = response.chats
-                        onSuccess(chats)
-                    } else onError(Error.InternalError("Error getting channel recommendation"))
-                }
-        } catch (e: Exception) {
-            onError(Error.InternalError(e.message ?: "Internal Error"))
-        }
-    }
-
-    private fun getInviteLinksAndCollect(
-        lang: String?,
+    private suspend fun getInviteLinks(
         currentChat: Chat,
         messagesController: MessagesController,
         connectionsManager: ConnectionsManager,
         userConfig: UserConfig,
-        chatInfo: ChatFull?,
-        avatarDrawable: Drawable?,
-        type: String,
-        messages: List<MessageObject>,
-    ) {
+    ): List<InviteLink> {
         val req = TL_messages_getExportedChatInvites().apply {
             peer = messagesController.getInputPeer(-currentChat.id)
             limit = 50
             admin_id = messagesController.getInputUser(userConfig.currentUser)
         }
 
-        connectionsManager.sendRequest(req) { response: TLObject?, error: TL_error? ->
-            entryPoint().appScope().launch(Dispatchers.IO) {
-                val invites: MutableList<InviteLink> = ArrayList()
-                if (error == null) {
-                    val invitesResponse = response as TL_messages_exportedChatInvites
-                    for (inv in invitesResponse.invites) {
-                        if (inv is TL_chatInviteExported) {
-                            invites.add(inv.mapToData())
-                        }
-                    }
-                }
-
-                val similarChannels: List<Chat> = getSimilarChannelsWithRetry(currentChat, messagesController)
-
-                try {
-                    collectChannelInfo(
-                        lang,
-                        invites,
-                        currentChat,
-                        chatInfo,
-                        avatarDrawable,
-                        type,
-                        similarChannels,
-                        messages,
-                    )
-                } catch (e: Exception) {
-                    Timber.e(e)
-                }
-            }
+        return try {
+            val response: TL_messages_exportedChatInvites = connectionsManager.call(req)
+            response.invites.filterIsInstance<TL_chatInviteExported>().map { it.mapToData() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
         }
     }
 
@@ -555,12 +181,11 @@ object NicegramGroupCollectHelper {
         var recommendations = messagesController.getChannelRecommendations(dialogId)
 
         if (recommendations == null) {
-            delay(1500)
+            delay(RECOMMENDATIONS_RETRY_DELAY)
             recommendations = messagesController.getChannelRecommendations(dialogId)
         }
 
-        val chats = recommendations?.chats?.filterIsInstance<Chat>() ?: emptyList()
-        return chats
+        return recommendations?.chats?.filterIsInstance<Chat>() ?: emptyList()
     }
 
     private suspend fun collectChannelInfo(
@@ -568,69 +193,197 @@ object NicegramGroupCollectHelper {
         invites: List<InviteLink>,
         currentChat: Chat,
         chatInfo: ChatFull?,
-        avatarDrawable: Drawable?,
-        type: String,
+        isBroadcast: Boolean,
         similarChannels: List<Chat>,
         messages: List<MessageObject>,
     ) = withContext(Dispatchers.IO) {
-        var geo: Geo? = null
-        if (chatInfo != null && chatInfo.location is TL_channelLocation) {
-            val loc = chatInfo.location as TL_channelLocation
-            geo = Geo(loc.address, loc.geo_point._long, loc.geo_point.lat)
-        }
-        val restrictions = mutableListOf<Restriction>()
-        for (reason in currentChat.restriction_reason) {
-            restrictions.add(reason.mapToData())
-        }
+        val useCase = entryPoint().collectGroupInfoUseCase()
+        val selected = MessageSelector.select(
+            messages = messages.mapNotNull { it.messageOwner.toCollectedMessage() },
+            isChannel = isBroadcast,
+            window = useCase.historyWindow,
+            minPosts = useCase.messagesLimit,
+            nowSeconds = nowSeconds(),
+        )
 
-        val pplCount = getPplCount(currentChat, chatInfo)
-
-        try {
-            val prepareMessagesUseCase = tgBridgeEntryPoint().prepareMessagesUseCase()
-            val prepareMessages = prepareMessagesUseCase.prepare(
-                chatId = currentChat.id,
-                messages = messages,
+        useCase.collectInfo(
+            GroupCollectInfoData.CollectInfoData(
+                groupId = currentChat.id,
+                inviteLinks = invites,
+                restrictions = currentChat.restriction_reason.map { it.mapToData() },
+                verified = currentChat.verified,
+                about = chatInfo?.about ?: "",
+                hasGeo = currentChat.has_geo,
+                title = currentChat.title,
+                fake = currentChat.fake,
+                scam = currentChat.scam,
+                date = currentChat.date.toLong(),
+                username = currentChat.username,
+                usernames = currentChat.getActiveUsernames(),
+                gigagroup = currentChat.gigagroup,
+                lastMessageLang = lang,
+                participantsCount = getPplCount(currentChat, chatInfo),
+                geoLocation = getGeo(chatInfo),
+                type = getTypeKey(currentChat),
+                similarChannels = similarChannels.mapToSimilarInfoRequestData(),
+                messages = selected,
             )
+        )
+    }
 
-            entryPoint().collectGroupInfoUseCase().collectInfo(
-                GroupCollectInfoData.CollectInfoData(
-                    currentChat.id,
-                    invites,
-                    restrictions,
-                    currentChat.verified,
-                    if (chatInfo != null) chatInfo.about else "",
-                    currentChat.has_geo,
-                    currentChat.title,
-                    currentChat.fake,
-                    currentChat.scam,
-                    currentChat.date.toLong(),
-                    currentChat.username,
-                    usernames = currentChat.getActiveUsernames(),
-                    currentChat.gigagroup,
-                    lang,
-                    pplCount,
-                    geo,
-                    type = type,
-                    similarChannels = similarChannels.mapToSimilarInfoRequestData(),
-                    messages = prepareMessages,
-                    chatPhoto = currentChat.photo.toChatPhoto(),
-                )
-            )
-        } catch (e: Exception) {
-            Timber.e(e)
+    private val shareBotsPackInProgress = AtomicBoolean(false)
+    private val shareStickersInProgress = AtomicBoolean(false)
+
+    fun tryToShareBotsPackAndStickers() {
+        launchExclusive(shareBotsPackInProgress) { entryPoint().shareBotsPackUseCase().call() }
+        launchExclusive(shareStickersInProgress) { entryPoint().shareStickersUseCase().call() }
+    }
+
+    private fun launchExclusive(inProgress: AtomicBoolean, block: suspend () -> Unit) {
+        if (!inProgress.compareAndSet(false, true)) return
+
+        entryPoint().appScope().launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                Timber.e(e)
+            } finally {
+                inProgress.set(false)
+            }
         }
     }
 
-    private fun tryCollectBotInfo(user: User, avatarDrawable: Drawable?, currentAccount: Int) {
-        val collectGroupInfoUseCase = entryPoint().collectGroupInfoUseCase()
-        if (!user.bot) return
+    fun tryToCollectGroupPack(currentAccount: Int) {
+        if (NicegramClientHelper.preferences?.canShareChannels != true) return
 
-        if (NicegramClientHelper.preferences?.canShareBots != true) {
-            return
+        val collectGroupInfoUseCase = entryPoint().collectGroupInfoUseCase()
+        if (!collectGroupInfoUseCase.canCollectGroupPack()) return
+
+        entryPoint().appScope().launch(Dispatchers.IO) {
+            try {
+                collectGroupInfoUseCase.collectGroupPack { username, window ->
+                    parseChannel(currentAccount, username, window, collectGroupInfoUseCase.messagesLimit)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e)
+            }
         }
-        if (!collectGroupInfoUseCase.canCollectBot(user.id)) {
-            return
+    }
+
+    private suspend fun parseChannel(
+        currentAccount: Int,
+        username: String,
+        window: HistoryWindow,
+        minPosts: Int,
+    ): ChannelParseOutcome = try {
+        val connections = ConnectionsManager.getInstance(currentAccount)
+        val resolved: TLRPC.TL_contacts_resolvedPeer =
+            connections.call(TLRPC.TL_contacts_resolveUsername().apply { this.username = username })
+        val peer = resolved.peer as? TLRPC.TL_peerChannel
+        val chat = peer?.let { resolved.chats.firstOrNull { it.id == peer.channel_id } }
+
+        when {
+            peer == null || chat == null -> ChannelParseOutcome.Failed(ChannelParseOutcome.NOT_A_CHANNEL)
+            chat !is TLRPC.TL_channel -> ChannelParseOutcome.Skip
+            else -> ChannelParseOutcome.Success(loadChannel(connections, chat, window, minPosts))
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: TelegramRpcException) {
+        Timber.e("Collect $username: ${e.message}")
+        ChannelParseOutcome.fromTelegramError(e.code, e.text)
+    } catch (e: Exception) {
+        Timber.e(e)
+        ChannelParseOutcome.Skip
+    }
+
+    private suspend fun loadChannel(
+        connections: ConnectionsManager,
+        channel: TLRPC.TL_channel,
+        window: HistoryWindow,
+        minPosts: Int,
+    ): GroupCollectInfoData.CollectInfoData {
+        val inputChannel = TLRPC.TL_inputChannel().apply {
+            channel_id = channel.id
+            access_hash = channel.access_hash
+        }
+        val chatFull: TLRPC.TL_messages_chatFull =
+            connections.call(TLRPC.TL_channels_getFullChannel().apply { this.channel = inputChannel })
+
+        val isBroadcast = !channel.megagroup
+        val historyRequest = TLRPC.TL_messages_getHistory().apply {
+            peer = TLRPC.TL_inputPeerChannel().apply {
+                channel_id = channel.id
+                access_hash = channel.access_hash
+            }
+            limit = if (isBroadcast) window.limit else GROUP_MESSAGES_FETCH_LIMIT
+        }
+        val messages = optionalCall {
+            connections.call<TLRPC.messages_Messages>(historyRequest).messages
+        }.orEmpty()
+        val similarChannels = optionalCall {
+            connections.call<TLRPC.messages_Chats>(
+                TLRPC.TL_channels_getChannelRecommendations().apply { this.channel = inputChannel }
+            ).chats
+        }.orEmpty()
+
+        val selected = MessageSelector.select(
+            messages = messages.mapNotNull { it.toCollectedMessage() },
+            isChannel = isBroadcast,
+            window = window,
+            minPosts = minPosts,
+            nowSeconds = nowSeconds(),
+        )
+
+        return chatFull.mapToInfo(
+            channel = channel,
+            lang = detectLanguage(getSuitableTextForTranslate(messages)),
+            channelRecommendations = similarChannels,
+            messages = selected,
+        )
+    }
+
+    private suspend fun <T> optionalCall(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: TelegramRpcException) {
+        if (ChannelParseOutcome.fromTelegramError(e.code, e.text) is ChannelParseOutcome.FloodWait) throw e
+        Timber.e(e)
+        null
+    }
+
+    private class TelegramRpcException(val code: Int, val text: String?) : Exception("$code: $text")
+
+    private suspend inline fun <reified R : TLObject> ConnectionsManager.call(request: TLObject): R =
+        suspendCancellableCoroutine { continuation ->
+            val requestId = sendRequest(request) { response: TLObject?, error: TL_error? ->
+                when {
+                    error != null -> continuation.resumeWithException(TelegramRpcException(error.code, error.text))
+                    response is R -> continuation.resume(response)
+                    else -> continuation.resumeWithException(
+                        IllegalStateException("Unexpected response ${response?.javaClass?.simpleName}")
+                    )
+                }
+            }
+            continuation.invokeOnCancellation { cancelRequest(requestId, true) }
+        }
+
+    private suspend fun detectLanguage(text: String): String? {
+        if (text.isEmpty()) return null
+        return withTimeoutOrNull(LANGUAGE_DETECT_TIMEOUT) {
+            suspendCancellableCoroutine<String?> { continuation ->
+                LanguageDetector.detectLanguage(
+                    text,
+                    { lang -> continuation.resumeIfActive(lang) },
+                    { continuation.resumeIfActive(null) },
+                )
+            }
+        }
+    }
+
+    private fun <T> CancellableContinuation<T>.resumeIfActive(value: T) {
+        if (isActive) resume(value)
     }
 
     private suspend fun loadLatestMessagesInternal(
@@ -638,33 +391,34 @@ object NicegramGroupCollectHelper {
         dialogId: Long,
         isTopic: Boolean,
         classGuid: Int = 0,
-        count: Int = 50,
-    ): List<MessageObject> = suspendCoroutine { continuation ->
+        count: Int,
+    ): List<MessageObject> = suspendCancellableCoroutine { continuation ->
         MessagesStorage.getInstance(currentAccount).getMessagesInternal(
             dialogId,
-            0, // mergeDialogId
+            0,
             count,
-            0, // max_id = 0 → load from latest
-            0, // offset_date
-            0, // minDate
+            0,
+            0,
+            0,
             classGuid,
-            0, // load_type = LOAD_TYPE_INITIAL
+            0,
             ChatActivity.MODE_DEFAULT,
-            0, // threadMessageId
-            0, // loadIndex
-            true, // processMessages
-            isTopic, // isTopic
-            null, // loaderLogger
+            0,
+            0,
+            true,
+            isTopic,
+            null,
         ) { result ->
             val messageObjects = result.messages.map { msg ->
                 MessageObject(currentAccount, msg, false, false)
             }
-            continuation.resume(messageObjects)
+            continuation.resumeIfActive(messageObjects)
         }
     }
 
-    private fun getTypeKey(currentChat: Chat): String {
+    private fun nowSeconds(): Long = System.currentTimeMillis() / 1000
 
+    private fun getTypeKey(currentChat: Chat): String {
         return try {
             val isChannel = ChatObject.isChannel(currentChat)
             val isMegagroup = isChannel && currentChat.megagroup
@@ -690,39 +444,33 @@ object NicegramGroupCollectHelper {
     }
 
     private fun TLRPC.TL_messages_chatFull.mapToInfo(
+        channel: TLRPC.TL_channel,
         lang: String?,
-        type: String,
         channelRecommendations: List<Chat>,
-        messagesInfo: List<ChannelInfoRequest.MessageInformation>?,
-    ): CollectGroupInfoUseCase.GroupCollectInfoData.CollectInfoData {
+        messages: List<CollectedMessage>,
+    ): GroupCollectInfoData.CollectInfoData {
         val chatFull = this.full_chat
-        val chats = this.chats
-        val firstChat = chats.first()
 
-        val inviteLinks: List<InviteLink> = chatFull.exported_invite?.let { listOf(it.mapToData()) } ?: emptyList()
-        val pplCount = getPplCount(firstChat, chatFull)
-
-        return CollectGroupInfoUseCase.GroupCollectInfoData.CollectInfoData(
+        return GroupCollectInfoData.CollectInfoData(
             groupId = chatFull.id,
-            inviteLinks = inviteLinks,
-            restrictions = firstChat.restriction_reason.map { it.mapToData() },
-            verified = firstChat.verified,
+            inviteLinks = chatFull.exported_invite?.let { listOf(it.mapToData()) } ?: emptyList(),
+            restrictions = channel.restriction_reason.map { it.mapToData() },
+            verified = channel.verified,
             about = chatFull.about,
-            hasGeo = firstChat.has_geo,
-            title = firstChat.title,
-            fake = firstChat.fake,
-            scam = firstChat.scam,
-            date = firstChat.date.toLong(),
-            username = firstChat.username,
-            usernames = firstChat.getActiveUsernames(),
-            gigagroup = firstChat.gigagroup,
+            hasGeo = channel.has_geo,
+            title = channel.title,
+            fake = channel.fake,
+            scam = channel.scam,
+            date = channel.date.toLong(),
+            username = channel.username,
+            usernames = channel.getActiveUsernames(),
+            gigagroup = channel.gigagroup,
             lastMessageLang = lang,
-            participantsCount = pplCount,
+            participantsCount = getPplCount(channel, chatFull),
             geoLocation = getGeo(chatFull),
-            type = type,
+            type = getTypeKey(channel),
             similarChannels = channelRecommendations.mapToSimilarInfoRequestData(),
-            messages = messagesInfo,
-            chatPhoto = firstChat.photo.toChatPhoto(),
+            messages = messages,
         )
     }
 
@@ -737,21 +485,9 @@ object NicegramGroupCollectHelper {
 
     private fun TLRPC.RestrictionReason.mapToData() = Restriction(platform, text, reason)
 
-    private sealed class Error(val message: String) {
-        data class ServerError(val code: Int, val text: String) : Error(message = text)
-        data class InternalError(val text: String) : Error(message = text)
-    }
-
-    private fun Error.logError() {
-        when (this) {
-            is Error.InternalError -> Timber.e(this.text)
-            is Error.ServerError -> Timber.e("${this.code}: ${this.text}")
-        }
-    }
-
     private fun getSuitableTextForTranslate(messages: List<TLRPC.Message>): String {
         val messagesText = messages.mapNotNull { it.message?.takeIf { msg -> msg.isNotBlank() } }
-        val suitableMessages = messagesText.filter { it.length > 16 }
+        val suitableMessages = messagesText.filter { it.length > MIN_TEXT_LENGTH_FOR_LANG_DETECT }
 
         return when {
             suitableMessages.isNotEmpty() -> suitableMessages.first()
@@ -760,15 +496,8 @@ object NicegramGroupCollectHelper {
         }
     }
 
-    private fun TLRPC.Chat.getActiveUsernames(): List<String> {
+    private fun Chat.getActiveUsernames(): List<String> {
         return this.usernames.filter { it.active }.map { it.username }
-    }
-
-    private fun TLRPC.ChatPhoto.toChatPhoto(): ChannelInfoRequest.ChatPhoto {
-        return when (this) {
-            is TL_chatPhoto -> ChannelInfoRequest.ChatPhoto.Photo(has_video, stripped_thumb, photo_id, dc_id)
-            else -> ChannelInfoRequest.ChatPhoto.PhotoEmpty
-        }
     }
 
     private fun List<Chat>.mapToSimilarInfoRequestData(): List<GroupCollectInfoData.CollectInfoData> {
@@ -792,7 +521,6 @@ object NicegramGroupCollectHelper {
                     participantsCount = chat.participants_count,
                     geoLocation = null,
                     type = getTypeKey(chat),
-                    chatPhoto = chat.photo.toChatPhoto(),
                 )
             } catch (e: Exception) {
                 Timber.e(e)
@@ -800,5 +528,4 @@ object NicegramGroupCollectHelper {
             }
         }
     }
-
 }

@@ -12,6 +12,7 @@ import com.appvillis.feature_telegram_session.api.LoginHandle
 import com.appvillis.feature_telegram_session.api.LoginResult
 import com.appvillis.feature_telegram_session.api.TgLoginBridge
 import app.nicegram.NicegramReviewerLogin
+import app.nicegram.RecommendedPrivacyHelper
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -215,6 +216,7 @@ class TgLoginBridgeImpl : TgLoginBridge {
                 AccountInstance.getInstance(slot).contactsController.checkAppAccount()
                 messagesController.checkPromoInfo(true)
                 connectionsManager.updateDcSettings()
+                RecommendedPrivacyHelper.applyForNewAccount(slot)
 
                 unreserveSlot(slot)
 

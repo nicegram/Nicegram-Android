@@ -221,6 +221,11 @@ std::string JNIEnvironment::JavaToStdString(const jstring& j_string) {
 // static
 void JVM::Initialize(JavaVM* jvm) {
   RTC_LOG(LS_INFO) << "JVM::Initialize";
+  // region ng NCG-13520: Telegram VoIP and Nicegram calls both initialise the JVM, keep the first one
+  if (g_jvm) {
+    return;
+  }
+  // endregion ng NCG-13520
   RTC_CHECK(!g_jvm);
   g_jvm = new JVM(jvm);
 }

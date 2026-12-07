@@ -7,9 +7,16 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import com.appvillis.assistant_core.navigation.telegram.ResultSubscription
+import com.appvillis.core_domain.usecase.call
 import com.appvillis.core_navigation.OnboardingRoute
 import com.appvillis.core_navigation.args.OnboardingResult
+import com.appvillis.nicegram.NicegramAssistantEntryPoint
+import dagger.hilt.EntryPoints
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.ApplicationLoader
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.LoginActivity
 
@@ -23,14 +30,32 @@ class NicegramIntroActivity : BaseFragment() {
 
     private var destroyed = false
 
+    private var onboardingShownJob: Job? = null
+
     override fun createView(context: Context): View {
-        if (!blockActivityCreation) {
-            openOnboarding()
-        }
+        openLoginOrOnboarding(respectBlock = true)
 
         return FrameLayout(parentActivity).apply {
             setBackgroundColor(Color.BLACK)
         }
+    }
+
+    private fun openLoginOrOnboarding(respectBlock: Boolean) {
+        val entryPoint = EntryPoints.get(ApplicationLoader.applicationContext, NicegramAssistantEntryPoint::class.java)
+        onboardingShownJob?.cancel()
+        onboardingShownJob = entryPoint.appScope().launch(entryPoint.dispatchersProvider().main()) {
+            val shown = entryPoint.isOnboardingShownUseCase().call()
+            if (destroyed) return@launch
+            if (shown) {
+                openLogin()
+            } else if (!respectBlock || !blockActivityCreation) {
+                openOnboarding()
+            }
+        }
+    }
+
+    private fun openLogin() {
+        AndroidUtilities.runOnUIThread({ presentFragment(LoginActivity(), true) }, 0)
     }
 
     private fun openOnboarding() {
@@ -38,7 +63,7 @@ class NicegramIntroActivity : BaseFragment() {
         reopenPending = false
         onboardingSubscription?.cancel()
         onboardingSubscription = NgNavigation.openForResult(parentActivity, OnboardingRoute.Intro(), OnboardingResult::class.java,
-            { AndroidUtilities.runOnUIThread({ presentFragment(LoginActivity(), true) }, 0) },
+            { openLogin() },
             { onOnboardingDismissed() })
 
         Handler(Looper.getMainLooper()).postDelayed({ blockActivityCreation = false }, 2000)
@@ -54,13 +79,13 @@ class NicegramIntroActivity : BaseFragment() {
     private fun scheduleReopen() {
         val activity = parentActivity ?: return
         NgNavigation.afterPopupClosed(activity) {
-            AndroidUtilities.runOnUIThread({ reopenIfIdle() }, REOPEN_DELAY_MS)
+            AndroidUtilities.runOnUIThread({ reopenIfIdle() }, REOPEN_DELAY.inWholeMilliseconds)
         }
     }
 
     private fun reopenIfIdle() {
         if (!reopenPending || !isOnStack() || isPaused()) return
-        openOnboarding()
+        openLoginOrOnboarding(respectBlock = false)
     }
 
     private fun isOnStack(): Boolean =
@@ -74,12 +99,14 @@ class NicegramIntroActivity : BaseFragment() {
     override fun onFragmentDestroy() {
         destroyed = true
         reopenPending = false
+        onboardingShownJob?.cancel()
+        onboardingShownJob = null
         onboardingSubscription?.cancel()
         onboardingSubscription = null
         super.onFragmentDestroy()
     }
 
     private companion object {
-        const val REOPEN_DELAY_MS = 500L
+        val REOPEN_DELAY = 500.milliseconds
     }
 }

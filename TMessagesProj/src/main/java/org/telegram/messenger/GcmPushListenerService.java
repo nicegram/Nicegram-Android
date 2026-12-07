@@ -10,6 +10,7 @@ package org.telegram.messenger;
 
 import androidx.annotation.NonNull;
 
+import com.appvillis.nicegram.NicegramCallsHelper; // ng NCG-13529
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 
@@ -27,6 +28,13 @@ public class GcmPushListenerService extends FirebaseMessagingService {
             FileLog.d("FCM received data: " + data + " from: " + from);
         }
 
+        // region ng NCG-13529: hand Nicegram call pushes to the Nicegram calls code
+        if (NicegramCallsHelper.INSTANCE.onPushMessage(ApplicationLoader.applicationContext, data)) {
+            AndroidUtilities.runOnUIThread(ApplicationLoader::postInitApplication);
+            return;
+        }
+        // endregion ng NCG-13529
+
         PushListenerController.processRemoteMessage(PushListenerController.PUSH_TYPE_FIREBASE, data.get("p"), time);
     }
 
@@ -38,6 +46,7 @@ public class GcmPushListenerService extends FirebaseMessagingService {
             }
             ApplicationLoader.postInitApplication();
             PushListenerController.sendRegistrationToServer(PushListenerController.PUSH_TYPE_FIREBASE, token);
+            NicegramCallsHelper.INSTANCE.onNewPushToken(ApplicationLoader.applicationContext); // ng NCG-13529
         });
     }
 }

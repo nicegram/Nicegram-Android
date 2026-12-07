@@ -18,6 +18,7 @@ import com.appvillis.core_navigation.args.AiChatUseResult
 import com.appvillis.core_navigation.args.EsimSplashArgs
 import com.appvillis.core_navigation.args.ExportAccountsResult
 import com.appvillis.core_navigation.args.LogoutConfirmResult
+import com.appvillis.core_domain.entry.specialoffer.PremiumSpecialOfferEntry
 import com.appvillis.feature_account_export.domain.Account
 import com.appvillis.feature_account_export.navigation.toArgs
 import com.appvillis.feature_account_export.navigation.toDomain
@@ -101,6 +102,17 @@ object NgNavigation {
     @JvmStatic
     fun openPremium(context: Context?) {
         open(context, BillingRoute.PremiumScreen(PremiumSource.DEFAULT.value))
+    }
+
+    @JvmStatic
+    fun openPremiumSpecialOffer(context: Context?, offer: PremiumSpecialOfferEntry) {
+        open(
+            context,
+            when (offer) {
+                PremiumSpecialOfferEntry.V1 -> BillingRoute.IntroductoryOffer()
+                PremiumSpecialOfferEntry.V2 -> BillingRoute.PremiumClubInvitation()
+            },
+        )
     }
 
     @JvmStatic

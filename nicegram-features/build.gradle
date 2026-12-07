@@ -88,6 +88,8 @@ dependencies {
     // Dagger Hilt
     implementation(internalLibs.hilt.android)
     ksp(internalLibs.hilt.compiler)
+
+    testImplementation(internalLibs.junit)
 }
 repositories {
     mavenCentral()
