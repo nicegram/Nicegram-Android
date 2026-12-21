@@ -444,6 +444,11 @@ public class TableView extends TableLayout implements Theme.Colorable {
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         final SpannableStringBuilder ssb = new SpannableStringBuilder(Emoji.replaceEmoji(text, textView.getPaint().getFontMetricsInt(), false));
         if (buttonText != null) {
+            // region ng NCG-13622: use the link color when the badge accent matches the surface
+            if (buttonColor == null && Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider) == Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)) {
+                buttonColor = Theme.getColor(Theme.key_windowBackgroundWhiteLinkText, resourcesProvider);
+            }
+            // endregion ng NCG-13622
             ssb.append(" ").append(ButtonSpan.make(buttonText, buttonOnClick, resourcesProvider, buttonColor));
         }
         textView.setText(ssb);

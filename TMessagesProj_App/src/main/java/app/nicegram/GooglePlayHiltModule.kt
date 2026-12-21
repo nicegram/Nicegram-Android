@@ -1,7 +1,7 @@
 package app.nicegram
 
 import android.content.Context
-import android.content.SharedPreferences
+import com.appvillis.core_common.DispatchersProvider
 import com.appvillis.core_network.ApiService
 import com.appvillis.core_domain.repository.user.UserRepository
 import com.appvillis.core_domain.usecase.openrouter.UpdateOpenRouterBalanceUseCase
@@ -17,7 +17,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import javax.inject.Singleton
 
@@ -29,6 +28,7 @@ object GooglePlayHiltModule {
     @Singleton
     fun provideBillingManger(
         @ApplicationContext context: Context,
+        dispatchers: DispatchersProvider,
         apiService: ApiService,
         userRepository: UserRepository,
         refreshUserInfoUseCase: RefreshUserInfoUseCase,
@@ -38,7 +38,8 @@ object GooglePlayHiltModule {
     ): BillingManager =
         BillingManagerImpl(
             context = context,
-            appCoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            appCoroutineScope = CoroutineScope(SupervisorJob() + dispatchers.io()),
+            dispatchers = dispatchers,
             apiService = apiService,
             userRepository = userRepository,
             refreshUserInfoUseCase = refreshUserInfoUseCase,

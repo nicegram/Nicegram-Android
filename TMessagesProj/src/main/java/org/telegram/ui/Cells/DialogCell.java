@@ -116,6 +116,7 @@ import org.telegram.ui.Components.Premium.PremiumGradient;
 import org.telegram.ui.Components.PullForegroundDrawable;
 import org.telegram.ui.Components.QuoteSpan;
 import org.telegram.ui.Components.RLottieDrawable;
+import org.telegram.ui.Components.ScamDrawable;
 import org.telegram.ui.Components.Reactions.ReactionsLayoutInBubble;
 import org.telegram.ui.Components.StaticLayoutEx;
 import org.telegram.ui.Components.StatusDrawable;
@@ -688,6 +689,18 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable botVerification;
 
     private int drawScam;
+    private static final int DRAW_SCAM_SPAM = 3;
+
+    private static ScamDrawable getScamDrawable(int drawScam) {
+        switch (drawScam) {
+            case 1:
+                return Theme.dialogs_scamDrawable;
+            case DRAW_SCAM_SPAM:
+                return Theme.dialogs_spamDrawable;
+            default:
+                return Theme.dialogs_fakeDrawable;
+        }
+    }
 
     private boolean isSelected;
 
@@ -1549,11 +1562,14 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         } else if (user.fake) {
                             drawScam = 2;
                             Theme.dialogs_fakeDrawable.checkText();
+                        } else if (encryptedChat == null && !DialogObject.isEncryptedDialog(currentDialogId) && MessagesController.getInstance(currentAccount).isDialogSpam(user.id)) {
+                            drawScam = DRAW_SCAM_SPAM;
+                            Theme.dialogs_spamDrawable.checkText();
                         } else {
                             drawVerified = !forbidVerified && user.verified;
                             drawBotVerified = !forbidVerified && !UserObject.isUserSelf(user) && user.bot_verification_icon != 0;
                         }
-                        drawPremium = MessagesController.getInstance(currentAccount).isPremiumUser(user) && UserConfig.getInstance(currentAccount).clientUserId != user.id && user.id != 0;
+                        drawPremium = drawScam != DRAW_SCAM_SPAM && MessagesController.getInstance(currentAccount).isPremiumUser(user) && UserConfig.getInstance(currentAccount).clientUserId != user.id && user.id != 0;
                         if (drawPremium) {
                             Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
                             emojiStatus.center = LocaleController.isRTL;
@@ -2376,7 +2392,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         nameAdditionalsForChannelSubscriber = 0;
-        final boolean reserveMuteSlot = (dialogMuted || isHiddenInCommunity || drawUnmute || dialogMutedProgress > 0) && !drawVerified && drawScam == 0;
+        final boolean reserveMuteSlot = (dialogMuted || isHiddenInCommunity || drawUnmute || dialogMutedProgress > 0) && !drawVerified && (drawScam == 0 || drawScam == DRAW_SCAM_SPAM);
         if (drawPremium && emojiStatus.getDrawable() != null) {
             int w = dp(6 + 24 + 6);
             if (reserveMuteSlot) {
@@ -2391,6 +2407,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             int w = dp(6) + Theme.dialogs_muteDrawable.getIntrinsicWidth();
             if (drawPremium) {
                 w += dp(6 + 24 + 6);
+            } else if (drawScam == DRAW_SCAM_SPAM) {
+                w += dp(6) + Theme.dialogs_spamDrawable.getIntrinsicWidth();
             }
             nameWidth -= w;
             nameAdditionalsForChannelSubscriber += w;
@@ -2412,7 +2430,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 nameLeft += w;
             }
         } else if (drawScam != 0) {
-            int w = dp(6) + (drawScam == 1 ? Theme.dialogs_scamDrawable : Theme.dialogs_fakeDrawable).getIntrinsicWidth();
+            int w = dp(6) + getScamDrawable(drawScam).getIntrinsicWidth();
             nameWidth -= w;
             nameAdditionalsForChannelSubscriber += w;
             if (LocaleController.isRTL) {
@@ -2867,7 +2885,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if (nameLayoutEllipsizeByGradient) {
                     widthpx = Math.min(nameWidth, widthpx);
                 }
-                if ((dialogMuted || drawUnmute || dialogMutedProgress > 0) && !drawVerified && drawScam == 0) {
+                if ((dialogMuted || drawUnmute || dialogMutedProgress > 0) && drawScam == DRAW_SCAM_SPAM) {
+                    nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx) - dp(6) - Theme.dialogs_spamDrawable.getIntrinsicWidth());
+                    nameMutedIconLeft = nameMuteLeft - dp(6) - Theme.dialogs_muteDrawable.getIntrinsicWidth();
+                } else if ((dialogMuted || drawUnmute || dialogMutedProgress > 0) && !drawVerified && drawScam == 0) {
                     if (drawPremium) {
                         nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx - left) - dp(24));
                         nameMutedIconLeft = nameMuteLeft - dp(6) - Theme.dialogs_muteDrawable.getIntrinsicWidth();
@@ -2880,7 +2901,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx - left) - dp(24));
                     nameMutedIconLeft = nameMuteLeft - dp(6) - Theme.dialogs_muteDrawable.getIntrinsicWidth();
                 } else if (drawScam != 0) {
-                    nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx) - dp(6) - (drawScam == 1 ? Theme.dialogs_scamDrawable : Theme.dialogs_fakeDrawable).getIntrinsicWidth());
+                    nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx) - dp(6) - getScamDrawable(drawScam).getIntrinsicWidth());
                 } else {
                     nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx) - dp(6) - Theme.dialogs_muteDrawable.getIntrinsicWidth());
                 }
@@ -2971,6 +2992,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     nameMuteLeft = (int) (nameLeft + left + dp(6));
                     if (drawPremium) {
                         nameMutedIconLeft = nameMuteLeft + dp(24 + 6);
+                    } else if (drawScam == DRAW_SCAM_SPAM) {
+                        nameMutedIconLeft = nameMuteLeft + Theme.dialogs_spamDrawable.getIntrinsicWidth() + dp(6);
                     }
                 }
             }
@@ -4185,7 +4208,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
                 canvas.save();
                 canvas.translate(nameLeft + nameLayoutTranslateX, nameTop);
-                SpoilerEffect.layoutDrawMaybe(nameLayout, canvas);
+                nameLayout.draw(canvas);
                 AnimatedEmojiSpan.drawAnimatedEmojis(canvas, nameLayout, animatedEmojiStackName, -.075f, null, 0, 0, 0, 1f, getAdaptiveEmojiColorFilter(0, nameLayout.getPaint().getColor()));
                 canvas.restore();
                 if (nameLayoutEllipsizeByGradient && !nameLayoutFits) {
@@ -4235,11 +4258,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
 
                 final int tpColor = timeLayout.getPaint().getColor();
-                final boolean updateTextColor = tpColor != timeTextPaint.getColor();
+                // the shared paint has the global theme's date colour; a cell with its own colours takes them
+                final int timeColor = timeTextPaint == Theme.dialogs_timePaint && resourcesProvider != null ? Theme.getColor(Theme.key_chats_date, resourcesProvider) : timeTextPaint.getColor();
+                final boolean updateTextColor = tpColor != timeColor;
                 if (updateTextColor) {
-                    timeLayout.getPaint().setColor(timeTextPaint.getColor());
+                    timeLayout.getPaint().setColor(timeColor);
                 }
-                SpoilerEffect.layoutDrawMaybe(timeLayout, canvas);
+                timeLayout.draw(canvas);
                 if (updateTextColor) {
                     timeLayout.getPaint().setColor(tpColor);
                 }
@@ -4267,7 +4292,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 canvas.save();
                 canvas.translate(messageNameLeft, messageNameTop);
                 try {
-                    SpoilerEffect.layoutDrawMaybe(messageNameLayout, canvas);
+                    messageNameLayout.draw(canvas);
                     AnimatedEmojiSpan.drawAnimatedEmojis(canvas, messageNameLayout, animatedEmojiStack2, -.075f, null, 0, 0, 0, 1f, getAdaptiveEmojiColorFilter(1, messageNameLayout.getPaint().getColor()));
                 } catch (Exception e) {
                     FileLog.e(e);
@@ -4304,7 +4329,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         try {
                             canvas.save();
                             SpoilerEffect.clipOutCanvas(canvas, spoilers);
-                            SpoilerEffect.layoutDrawMaybe(messageLayout, canvas);
+                            messageLayout.draw(canvas);
                             AnimatedEmojiSpan.drawAnimatedEmojis(canvas, messageLayout, animatedEmojiStack, -.075f, spoilers, 0, 0, 0, 1f, getAdaptiveEmojiColorFilter(2, messageLayout.getPaint().getColor()));
                             canvas.restore();
 
@@ -4317,7 +4342,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             FileLog.e(e);
                         }
                     } else {
-                        SpoilerEffect.layoutDrawMaybe(messageLayout, canvas);
+                        messageLayout.draw(canvas);
                         AnimatedEmojiSpan.drawAnimatedEmojis(canvas, messageLayout, animatedEmojiStack, -.075f, null, 0, 0, 0, 1f, getAdaptiveEmojiColorFilter(2, messageLayout.getPaint().getColor()));
                     }
                     messageLayout.getPaint().setAlpha(oldAlpha);
@@ -4422,7 +4447,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     try {
                         canvas.save();
                         SpoilerEffect.clipOutCanvas(canvas, spoilers2);
-                        SpoilerEffect.layoutDrawMaybe(buttonLayout, canvas);
+                        buttonLayout.draw(canvas);
                         AnimatedEmojiSpan.drawAnimatedEmojis(canvas, buttonLayout, animatedEmojiStack3, -.075f, spoilers2, 0, 0, 0, 1f, getAdaptiveEmojiColorFilter(3, buttonLayout.getPaint().getColor()));
                         canvas.restore();
 
@@ -4435,7 +4460,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         FileLog.e(e);
                     }
                 } else {
-                    SpoilerEffect.layoutDrawMaybe(buttonLayout, canvas);
+                    buttonLayout.draw(canvas);
                     AnimatedEmojiSpan.drawAnimatedEmojis(canvas, buttonLayout, animatedEmojiStack3, -.075f, null, 0, 0, 0, 1f, getAdaptiveEmojiColorFilter(3, buttonLayout.getPaint().getColor()));
                 }
                 canvas.restore();
@@ -4487,7 +4512,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
             }
             boolean drawMuted = drawUnmute || dialogMuted || isHiddenInCommunity;
-            if (dialogsType != 2 && (drawMuted || dialogMutedProgress > 0) && !drawVerified && drawScam == 0) {
+            if (dialogsType != 2 && (drawMuted || dialogMutedProgress > 0) && !drawVerified && (drawScam == 0 || drawScam == DRAW_SCAM_SPAM)) {
                 if (drawMuted && dialogMutedProgress != 1f) {
                     dialogMutedProgress += 16 / 150f;
                     if (dialogMutedProgress > 1f) {
@@ -4503,7 +4528,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         invalidate();
                     }
                 }
-                int muteAnchor = drawPremium ? nameMutedIconLeft : nameMuteLeft;
+                int muteAnchor = drawPremium || drawScam == DRAW_SCAM_SPAM ? nameMutedIconLeft : nameMuteLeft;
                 float muteX = muteAnchor - dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 0 : 1);
                 float muteY = dp(SharedConfig.useThreeLinesLayout ? 13.5f : 17.5f);
                 if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {
@@ -4582,8 +4607,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {
                     y -= dp(9);
                 }
-                setDrawableBounds((drawScam == 1 ? Theme.dialogs_scamDrawable : Theme.dialogs_fakeDrawable), nameMuteLeft, y);
-                (drawScam == 1 ? Theme.dialogs_scamDrawable : Theme.dialogs_fakeDrawable).draw(canvas);
+                final ScamDrawable scamDrawable = getScamDrawable(drawScam);
+                setDrawableBounds(scamDrawable, nameMuteLeft, y);
+                scamDrawable.draw(canvas);
             }
 
             if (drawReorder || reorderIconProgress != 0) {

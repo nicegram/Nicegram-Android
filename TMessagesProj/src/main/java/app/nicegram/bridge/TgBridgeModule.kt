@@ -32,7 +32,6 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import org.telegram.messenger.LocaleController
 import java.util.Locale
 import javax.inject.Singleton
 
@@ -42,14 +41,8 @@ object TgBridgeModule {
     @Provides
     @Singleton
     fun provideUserLocaleProvider(): UserLocaleProvider = object : UserLocaleProvider {
-        override val lang: String?
-            get() = try {
-                LocaleController.getInstance().currentLocale?.language
-            } catch (e: Exception) {
-                Locale.getDefault().language
-            } catch (e: UnsatisfiedLinkError) {
-                Locale.getDefault().language
-            }
+        override val lang: String
+            get() = Locale.getDefault().language
     }
 
     @Provides

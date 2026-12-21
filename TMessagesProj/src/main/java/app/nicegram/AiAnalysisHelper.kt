@@ -26,7 +26,8 @@ import timber.log.Timber
 import kotlin.coroutines.suspendCoroutine
 
 object AiAnalysisHelper {
-    fun onChatAnalysisClick(fromContextMenu: Boolean, activity: Activity, currentAccount: Int, isTopic: Boolean, threadMessageId: Long, currentChat: Chat?, currentUser: User?, messages: List<MessageObject>) {
+    fun onChatAnalysisClick(fromContextMenu: Boolean, activity: Activity?, currentAccount: Int, isTopic: Boolean, threadMessageId: Long, currentChat: Chat?, currentUser: User?, messages: List<MessageObject>) {
+        if (activity == null) return
         AnalyticsHelper.logEvent(
             activity,
             AnalyticsTrackEvent(if (fromContextMenu) "chat_ai_open_from_menu" else "chat_ai_open_from_chat")

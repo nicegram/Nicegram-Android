@@ -505,6 +505,10 @@ public class RecyclerView extends ViewGroup implements ScrollingView,
     private EdgeEffect mLeftGlow, mTopGlow, mRightGlow, mBottomGlow;
 
     ItemAnimator mItemAnimator = new DefaultItemAnimator();
+    // region ng NCG-13661: serialize animator changes during completion callbacks
+    private boolean mEndingItemAnimator;
+    private ItemAnimator mRequestedItemAnimator;
+    // endregion ng NCG-13661
 
     private static final int INVALID_POINTER = -1;
 
@@ -3677,10 +3681,24 @@ public class RecyclerView extends ViewGroup implements ScrollingView,
      * when changes occur to the items in this RecyclerView.
      */
     public void setItemAnimator(@Nullable ItemAnimator animator) {
+        // region ng NCG-13661: keep the latest request made inside endAnimations
+        if (mEndingItemAnimator) {
+            mRequestedItemAnimator = animator;
+            return;
+        }
         if (mItemAnimator != null) {
-            mItemAnimator.endAnimations();
+            mRequestedItemAnimator = animator;
+            mEndingItemAnimator = true;
+            try {
+                mItemAnimator.endAnimations();
+                animator = mRequestedItemAnimator;
+            } finally {
+                mEndingItemAnimator = false;
+                mRequestedItemAnimator = null;
+            }
             mItemAnimator.setListener(null);
         }
+        // endregion ng NCG-13661
         mItemAnimator = animator;
         if (mItemAnimator != null) {
             mItemAnimator.setListener(mItemAnimatorListener);

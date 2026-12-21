@@ -4,6 +4,7 @@ import android.text.SpannableStringBuilder
 import com.google.gson.ExclusionStrategy
 import com.google.gson.FieldAttributes
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonSerializer
 import org.telegram.messenger.MessageObject
 import org.telegram.tgnet.TLRPC.*
 import org.telegram.tgnet.TLObject
@@ -16,6 +17,12 @@ object NicegramMetadataHelper {
     fun getMetadata(message: MessageObject): CharSequence {
         val gson = GsonBuilder()
             .setPrettyPrinting()
+            .registerTypeHierarchyAdapter(TL_messageActionGiftPremium::class.java, JsonSerializer<TL_messageActionGiftPremium> { gift, _, context ->
+                context.serialize(gift, MessageAction::class.java).asJsonObject.apply {
+                    remove("message")
+                    gift.message?.let { add("message", context.serialize(it)) }
+                }
+            })
             .addSerializationExclusionStrategy(CustomExclusionStrategy(excludedFieldsList))
             .addDeserializationExclusionStrategy(CustomExclusionStrategy(excludedFieldsList))
             .create()

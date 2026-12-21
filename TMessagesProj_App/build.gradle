@@ -2,7 +2,6 @@ import java.text.SimpleDateFormat
 
 apply plugin: 'com.android.application'
 apply plugin: 'org.telegram.build-app-plugin'
-apply plugin: 'kotlin-android'  // nicegram
 apply plugin: "com.google.devtools.ksp" // nicegram
 apply plugin: 'dagger.hilt.android.plugin' // nicegram
 apply plugin: 'com.google.firebase.crashlytics' // nicegram
@@ -26,6 +25,12 @@ configurations.all {
 
 dependencies {
     implementation project(':TMessagesProj')
+    // region ng NCG-13661: startup regression tests
+    androidTestImplementation 'androidx.test:runner:1.5.2'
+    androidTestImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'com.android.billingclient:billing:8.0.0'
+    androidTestImplementation 'com.squareup.retrofit2:retrofit:2.11.0' // ng NCG-13661
+    // endregion ng NCG-13661
     // region nicegram modules
     implementation("nicegram:assistant-core")
     // endregion
@@ -33,7 +38,7 @@ dependencies {
     implementation files('../TMessagesProj/libs/libgsaverification-client.aar')
 
     // region nicegram
-    implementation 'net.java.dev.jna:jna:5.17.0@aar'
+    implementation 'net.java.dev.jna:jna:5.19.1@aar'
 
     // Firebase
     implementation(platform(internalLibs.firebase.bom))
@@ -48,16 +53,15 @@ dependencies {
 }
 
 android {
-    compileSdkVersion 36
+    compileSdk 36
     buildToolsVersion '36.0.0'
 
     defaultConfig.applicationId = APP_PACKAGE
+    defaultConfig.testInstrumentationRunner = "app.nicegram.StartupFixtureRunner" // ng NCG-13661
 
 
-    lintOptions {
-        disable 'MissingTranslation'
-        disable 'ExtraTranslation'
-        disable 'BlockedPrivateApi'
+    lint {
+        disable += ['MissingTranslation', 'ExtraTranslation', 'BlockedPrivateApi']
     }
 
     compileOptions {
@@ -65,9 +69,6 @@ android {
         targetCompatibility JavaVersion.VERSION_17
 
         coreLibraryDesugaringEnabled true
-    }
-    kotlinOptions {
-        jvmTarget = '17'
     }
 
     androidResources {
@@ -91,7 +92,7 @@ android {
         }
     }
 
-    packagingOptions {
+    packaging {
         jniLibs {
             useLegacyPackaging = true
         }
@@ -146,15 +147,12 @@ android {
         manifest.srcFile '../TMessagesProj/config/release/AndroidManifest.xml'
     }
 
-    flavorDimensions "minApi"
+    flavorDimensions = ["minApi"]
 
     productFlavors {
         bundleAfat {
             ndk {
                 abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
-            }
-            ext {
-                abiVersionCode = 1
             }
             buildConfigField "boolean", "BUNDLE", "true"
         }
@@ -168,10 +166,7 @@ android {
             sourceSets.release {
                 manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_SDK23.xml'
             }
-            minSdkVersion 24
-            ext {
-                abiVersionCode = 2
-            }
+            minSdk 24
             buildConfigField "boolean", "BUNDLE", "true"
         }
         afat {
@@ -187,49 +182,15 @@ android {
             sourceSets.standalone {
                 manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
             }
-            ext {
-                abiVersionCode = 9
-            }
             buildConfigField "boolean", "BUNDLE", "false"
         }
     }
 
     defaultConfig.versionCode = Integer.parseInt(APP_VERSION_CODE)
 
-    applicationVariants.all { variant ->
-        variant.outputs.all { output ->
-            output.versionCodeOverride = defaultConfig.versionCode * 10 + variant.productFlavors.get(0).abiVersionCode
-
-            def buildTypeName = variant.buildType.name
-            def apkFileName
-
-            if (buildTypeName == "debug") {
-                def versionName = variant.versionName
-                def versionCode = output.versionCodeOverride
-
-                def dateFormat = new SimpleDateFormat("dd.MM.yyyy")
-                def buildDate = dateFormat.format(new Date())
-
-                def buildLabel = (buildTypeName == "debug") ? "debug" : "rc"
-                apkFileName = "nice_${buildLabel}_${versionName}_${versionCode}_${buildDate}.apk"
-            } else {
-                apkFileName = "app.apk"
-            }
-
-            outputFileName = apkFileName
-        }
-    }
-
-    variantFilter { variant ->
-        def names = variant.flavors*.name
-        if (variant.buildType.name != "release" && !names.contains("afat")) {
-            setIgnore(true)
-        }
-    }
-
     defaultConfig {
-        minSdkVersion 24
-        targetSdkVersion 36
+        minSdk 24
+        targetSdk 36
         versionName APP_VERSION_NAME
         ndkVersion "27.2.12479018"
 
@@ -253,14 +214,28 @@ android {
     }
     namespace 'org.telegram.messenger.regular'
 
-    lintOptions {
-        checkReleaseBuilds false
+    lint {
+        checkReleaseBuilds = false
     }
 
     packaging {
         resources {
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }
+    }
+}
+
+// Version code digit by flavor and the variant filter are in TelegramBuildAppPlugin.
+telegramApp {
+    apkName = "app.apk"
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    variant.outputs.each { output ->
+        def date = new SimpleDateFormat("dd.MM.yyyy").format(new Date())
+        output.outputFileName.set(output.versionCode.zip(output.versionName) { code, name ->
+            "nice_debug_${name}_${code}_${date}.apk"
+        })
     }
 }
 

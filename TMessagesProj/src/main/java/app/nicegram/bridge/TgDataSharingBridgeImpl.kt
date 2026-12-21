@@ -64,13 +64,13 @@ class TgDataSharingBridgeImpl @Inject constructor(
         }
     }
 
-    override suspend fun getInstalledStickerSets(): List<DataSharingStickerSetEntry> {
+    override suspend fun getInstalledStickerSets(): List<DataSharingStickerSetEntry>? {
         val account = UserConfig.selectedAccount
         val mediaDataController = MediaDataController.getInstance(account)
         if (!mediaDataController.areStickersLoaded(MediaDataController.TYPE_IMAGE)) {
             withTimeoutOrNull(STICKERS_LOAD_TIMEOUT) { loadStickerSets(account, MediaDataController.TYPE_IMAGE) }
         }
-        check(mediaDataController.areStickersLoaded(MediaDataController.TYPE_IMAGE)) { ERROR_STICKERS_NOT_LOADED }
+        if (!mediaDataController.areStickersLoaded(MediaDataController.TYPE_IMAGE)) return null
 
         return ArrayList(mediaDataController.getStickerSets(MediaDataController.TYPE_IMAGE))
             .mapNotNull { it?.set?.toStickerSetEntry() }
@@ -245,7 +245,6 @@ class TgDataSharingBridgeImpl @Inject constructor(
         const val ERROR_NOT_A_USER = "Not a user"
         const val ERROR_NO_RESOLVED_DATA = "No resolved data"
         val STICKERS_LOAD_TIMEOUT = 15.seconds
-        const val ERROR_STICKERS_NOT_LOADED = "Stickers are not loaded"
         const val FLOOD_ERROR_PREFIX = "FLOOD_"
     }
 }

@@ -1,0 +1,6 @@
+gradle.settingsEvaluated { settings ->
+    if (settings.settingsDir.toPath().endsWith('TMessagesProj_Modules/media') &&
+            settings.rootProject.name == 'androidx.media3') {
+        settings.rootProject.name = 'androidx-media3'
+    }
+}

@@ -2,6 +2,7 @@ package app.nicegram
 
 import android.app.NotificationManager
 import android.content.Context
+import android.os.SystemClock
 import android.util.Base64
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.NotificationsController
@@ -27,7 +28,14 @@ object NicegramDoubleBottom {
     var needToReloadDrawer = false
 
     fun init(context: Context) {
+        init(context, ::recordStartupBreadcrumb)
+    }
+
+    fun init(context: Context, record: (String) -> Unit) {
+        record("dbot.prefs begin")
+        val start = SystemClock.elapsedRealtime()
         loadPrefs(context)
+        record("dbot.prefs ready ms=${SystemClock.elapsedRealtime() - start}")
     }
 
     private fun loadPrefs(context: Context) {

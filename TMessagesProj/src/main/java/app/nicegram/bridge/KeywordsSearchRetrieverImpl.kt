@@ -42,14 +42,13 @@ class KeywordsSearchRetrieverImpl : KeywordsSearchRetriever {
 
         val currentAccount = UserConfig.selectedAccount
         return suspendCoroutine { continuation ->
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, { response: TLObject, error: TL_error? ->
-                if (error != null) {
-                    continuation.resumeWith(Result.success(listOf()))
+            ConnectionsManager.getInstance(currentAccount).sendRequest(req, { res: TLObject?, error: TL_error? ->
+                if (error != null || res !is messages_Messages) {
+                    continuation.resumeWith(Result.success(emptyList()))
                     return@sendRequest
                 }
                 try {
                     val messageObjects = ArrayList<MessageObject>()
-                    val res = response as messages_Messages
 
                     val chatsMap = LongSparseArray<Chat>()
                     val usersMap = LongSparseArray<TLRPC.User>()

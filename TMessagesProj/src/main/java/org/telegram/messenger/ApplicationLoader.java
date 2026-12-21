@@ -8,6 +8,7 @@
 
 package org.telegram.messenger;
 
+import org.telegram.messenger.simbinding.SimBindController;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Application;
@@ -301,6 +302,7 @@ public class ApplicationLoader extends Application {
             if (user != null) {
                 MessagesController.getInstance(a).putUser(user, true);
                 SendMessagesHelper.getInstance(a).checkUnsentMessages();
+                FeedReports.resume(a);
             }
         }
 
@@ -318,8 +320,10 @@ public class ApplicationLoader extends Application {
         BillingController.getInstance().startConnection();
         // HTML widgets: the isolated engine's process up front, after the app's own start, so that a widget's first
         // frame does not wait for it.
-        AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(
-                () -> org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext)), 3000);
+        AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(() -> {
+            org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext);
+            org.telegram.ui.Dictation.DictationLid.ensureOnStartup(applicationContext);
+        }), 3000);
     }
 
     public ApplicationLoader() {
@@ -400,6 +404,16 @@ public class ApplicationLoader extends Application {
                 super.onActivityStarted(activity);
                 if (wasInBackground) {
                     ensureCurrentNetworkGet(true);
+                    SimBindController.onAppForeground();
+                }
+            }
+
+            @Override
+            public void onActivityStopped(Activity activity) {
+                final boolean wasInBackground = isBackground();
+                super.onActivityStopped(activity);
+                if (!wasInBackground && isBackground()) {
+                    SimBindController.onAppBackground();
                 }
             }
         };
@@ -449,6 +463,10 @@ public class ApplicationLoader extends Application {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        // The widget engine's isolated process skips the client's start in onCreate, and so does every callback after it.
+        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+            return;
+        }
         try {
             LocaleController.getInstance().onDeviceConfigurationChange(newConfig);
             AndroidUtilities.checkDisplaySize(applicationContext, newConfig);
@@ -735,18 +753,38 @@ public class ApplicationLoader extends Application {
     }
 
     private void setMaxAccountCount() {
-        if (PrefsHelper.INSTANCE.getMaxAccountCountWasSet(this)) {
+        // region ng NCG-13661: startup diagnostics sink
+        setMaxAccountCount(app.nicegram.StartupBreadcrumbKt::recordStartupBreadcrumb);
+    }
+
+    private void setMaxAccountCount(java.util.function.Consumer<String> record) {
+        record.accept("limit.prefs begin");
+        long start = android.os.SystemClock.elapsedRealtime();
+        boolean wasSet = PrefsHelper.INSTANCE.getMaxAccountCountWasSet(this);
+        record.accept("limit.prefs ready ms=" + (android.os.SystemClock.elapsedRealtime() - start));
+        // endregion ng NCG-13661
+        if (wasSet) { // ng NCG-13661
             UserConfig.MAX_ACCOUNT_COUNT = PrefsHelper.INSTANCE.getMaxAccountCount(this);
             UserConfig.MAX_ACCOUNT_DEFAULT_COUNT = PrefsHelper.INSTANCE.getMaxAccountCount(this);
         } else {
 
             int accountCount = 0;
+            // region ng NCG-13661: distinguish migration scan from preference loading
+            record.accept("limit.scan begin");
+            start = android.os.SystemClock.elapsedRealtime();
+            // endregion ng NCG-13661
             for (int a = 0; a < NicegramPrefs.PREF_MAX_ACCOUNTS_MAX; a++) {
                 if (UserConfig.getInstance(a).isClientActivatedEarlyCheck()) {
                     accountCount++;
+                    // region ng NCG-13638: the second active slot determines the migration limit
+                    if (accountCount == 2) {
+                        break;
+                    }
+                    // endregion ng NCG-13638
                 }
             }
 
+            record.accept("limit.scan ready ms=" + (android.os.SystemClock.elapsedRealtime() - start)); // ng NCG-13661
             int accountsToSet = NicegramPrefs.PREF_MAX_ACCOUNTS_MAX;
             if (accountCount <= 1) accountsToSet = NicegramPrefs.PREF_MAX_ACCOUNTS_DEFAULT;
 

@@ -47,6 +47,13 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration.Companion.seconds
 
+internal fun reportChannelCollectionFailure(error: Exception) {
+    val origin = generateSequence<Throwable>(error) { it.cause }.take(8).last()
+    val report = Exception("Channel collection: ${origin.javaClass.name}")
+    report.stackTrace = origin.stackTrace
+    Timber.tag("ChannelInfo").e(report)
+}
+
 object NicegramGroupCollectHelper {
     private const val GROUP_MESSAGES_FETCH_LIMIT = 50
     private val LANGUAGE_DETECT_TIMEOUT = 5.seconds
@@ -84,7 +91,7 @@ object NicegramGroupCollectHelper {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Timber.tag("ChannelInfo").e("Error collecting channel info e=$e")
+                reportChannelCollectionFailure(e)
             }
         }
     }

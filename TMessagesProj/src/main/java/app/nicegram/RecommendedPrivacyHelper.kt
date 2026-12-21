@@ -17,6 +17,7 @@ import org.telegram.messenger.MessagesController
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
 import org.telegram.tgnet.ConnectionsManager
+import org.telegram.tgnet.TLObject
 import org.telegram.tgnet.TLRPC
 import org.telegram.tgnet.tl.TL_account
 import org.telegram.ui.ActionBar.AlertDialog
@@ -25,6 +26,9 @@ import org.telegram.ui.Components.BulletinFactory
 import timber.log.Timber
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.seconds
+
+fun privacyRuleFailureDiagnostic(type: Int, code: Int?, response: TLObject?): String =
+    "setPrivacy failed: rule=$type rpc=${code ?: "none"} response=${response?.javaClass?.simpleName ?: "null"}"
 
 object RecommendedPrivacyHelper {
     private val APPLY_TIMEOUT = 30.seconds
@@ -51,7 +55,7 @@ object RecommendedPrivacyHelper {
         disableContactsSync(account)
         entryPoint().appScope().launch {
             val failed = applyRecommendedPrivacy(account).count { !it }
-            if (failed > 0) Timber.w("Recommended privacy for new account $account: $failed rules failed")
+            if (failed > 0) Timber.w("Recommended privacy for new account: $failed rules failed")
         }
     }
 
@@ -143,7 +147,7 @@ object RecommendedPrivacyHelper {
                 }
                 continuation.resume(true)
             } else {
-                Timber.w("setPrivacy ${key.javaClass.simpleName} failed: ${error?.text}")
+                Timber.w(privacyRuleFailureDiagnostic(type, error?.code, response))
                 continuation.resume(false)
             }
         }

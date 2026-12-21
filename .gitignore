@@ -18,6 +18,7 @@ out/
 
 # Gradle files
 .gradle/
+.kotlin/
 build/
 
 # Local configuration file (sdk path, etc)
@@ -106,7 +107,10 @@ nicegram-55d94-firebase-adminsdk-yu3uy-0c215e302b.json
 
 .claudeignore
 .claude
+/.agents/
+/.codex/
 CLAUDE.md
+AGENTS.md
 
 docs
 .l10n-config.json

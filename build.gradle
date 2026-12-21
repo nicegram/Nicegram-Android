@@ -6,15 +6,15 @@ buildscript {
         maven { url 'https://developer.huawei.com/repo/' }
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.13.2'
+        classpath 'com.android.tools.build:gradle:9.5.2'
         classpath 'com.google.gms:google-services:4.5.0'
-        classpath 'com.huawei.agconnect:agcp:1.9.1.301'
+        classpath 'com.huawei.agconnect:agcp:1.9.6.301'
         classpath 'com.google.firebase:firebase-crashlytics-gradle:3.0.8'
-        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0"
-        classpath "org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:2.1.0"
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.21"
+        classpath "org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:2.3.21"
 
-        classpath "com.google.dagger:hilt-android-gradle-plugin:2.58"
-        classpath "com.google.devtools.ksp:symbol-processing-gradle-plugin:2.1.0-1.0.29"
+        classpath "com.google.dagger:hilt-android-gradle-plugin:2.60.1"
+        classpath "com.google.devtools.ksp:symbol-processing-gradle-plugin:2.3.14"
     }
 }
 repositories {
@@ -46,25 +46,6 @@ subprojects {
             }
         }
     }
-
-    if (project.projectDir.absolutePath.contains('/TMessagesProj_Modules/media/')) {
-        project.plugins.withId('com.android.library') {
-            project.android {
-                if (namespace == null) {
-                    def manifestFile = file("${project.projectDir}/src/main/AndroidManifest.xml")
-
-                    if (manifestFile.exists()) {
-                        def manifest = new XmlSlurper().parse(manifestFile)
-                        def manifestPackage = manifest.@package.text()
-
-                        if (manifestPackage) {
-                            namespace manifestPackage
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 allprojects {
     repositories {
@@ -86,7 +67,7 @@ allprojects {
     configurations.all { configuration ->
         resolutionStrategy {
             dependencySubstitution {
-                substitute module('net.java.dev.jna:jna') using module('net.java.dev.jna:jna:5.17.0') because 'Force Android AAR version to avoid duplicate classes'
+                substitute module('net.java.dev.jna:jna') using module('net.java.dev.jna:jna:5.19.1') because 'Force Android AAR version to avoid duplicate classes'
             }
         }
 

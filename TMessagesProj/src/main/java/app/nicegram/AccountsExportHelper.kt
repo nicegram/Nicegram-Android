@@ -1,6 +1,7 @@
 package app.nicegram
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.os.Build
 import android.util.Base64
@@ -23,6 +24,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.BuildConfig
+import org.telegram.messenger.LocaleController
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
@@ -44,7 +46,6 @@ object AccountsExportHelper {
     private const val SESSION_FILE_NAME = "session.json"
 
     private const val EXPORT_TEMP_DIR = "session_export_temp"
-    private const val IMPORT_TEMP_DIR = "session_restore_temp"
     private const val IMPORT_WORK_DIR = "session_import_work"
 
     private lateinit var exportZipLauncher: ActivityResultLauncher<String>
@@ -78,18 +79,13 @@ object AccountsExportHelper {
         importZipLauncher = activity.registerForActivityResult(
             ActivityResultContracts.OpenDocument()
         ) { uri: Uri? ->
-            uri?.let {
-                parseAccountsFromArchiveAsync(activity, it, object : CompletionCallback<List<Account>> {
-                    override fun onSuccess(result: List<Account>) {
-                        importedCallback?.invoke(result, it)
-                    }
-
-                    override fun onError(t: Throwable) {
-                        Timber.e(t)
-                        Toast.makeText(activity, "Import parse failed: ${t.message}", Toast.LENGTH_LONG).show()
-                        importedCallback?.invoke(emptyList(), it)
-                    }
-                })
+            val onParsed = importedCallback
+            importedCallback = null
+            if (uri != null && onParsed != null) {
+                parseAccountsFromArchiveAsync(activity, uri, ArchivePreviewCallback(
+                    onParsed = { onParsed(it, uri) },
+                    onFailure = { Toast.makeText(activity, "Import parse failed: ${it.message}", Toast.LENGTH_LONG).show() },
+                ))
             }
         }
     }
@@ -102,7 +98,13 @@ object AccountsExportHelper {
     @JvmStatic
     fun pickFileAndImport(importedCallback: (List<Account>, Uri) -> Unit) {
         this.importedCallback = importedCallback
-        importZipLauncher.launch(arrayOf("application/zip"))
+        val mimeType = "application/zip"
+        try {
+            importZipLauncher.launch(arrayOf(mimeType))
+        } catch (_: ActivityNotFoundException) {
+            this.importedCallback = null
+            Toast.makeText(ApplicationLoader.applicationContext, LocaleController.formatString(R.string.NoHandleAppInstalled, mimeType), Toast.LENGTH_LONG).show()
+        }
     }
 
     /**
@@ -115,16 +117,20 @@ object AccountsExportHelper {
         accountsN: List<Int>,
         callback: CompletionCallback<Unit>? = null
     ) {
-        appScope(activity).launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    exportAccountsInternal(accountsN)
-                }
-                withContext(Dispatchers.Main) { callback?.onSuccess(Unit) }
-            } catch (t: Throwable) {
-                Timber.e(t)
-                withContext(Dispatchers.Main) { callback?.onError(t) }
-            }
+        appScope(activity).launch(Dispatchers.Main) {
+            runArchiveExportPreparation(
+                prepare = { withContext(Dispatchers.IO) { exportAccountsInternal(accountsN) } },
+                onSuccess = { callback?.onSuccess(Unit) },
+                onError = {
+                    Timber.e(it)
+                    callback?.onError(it)
+                },
+                showError = {
+                    coreUi(activity).toastMessages().showToast(
+                        ToastMessage.Error(ToastText.Res(com.appvillis.core_ui.R.string.Error_Default))
+                    )
+                },
+            )
         }
     }
 
@@ -204,13 +210,7 @@ object AccountsExportHelper {
         val backupOutputZip = File(filesDir, BACKUP_FILE_NAME)
         val exportRoot = File(filesDir, EXPORT_TEMP_DIR)
 
-        if (exportRoot.exists()) {
-            val deleted = exportRoot.deleteRecursively()
-            if (!deleted) {
-                throw IOException("Failed to clear export directory: $exportRoot")
-            }
-        }
-        exportRoot.mkdirs()
+        prepareExportDirectory(exportRoot)
 
         val accounts = mutableListOf<Int>()
         for (i in 0..<UserConfig.MAX_ACCOUNT_COUNT) {
@@ -517,20 +517,23 @@ object AccountsExportHelper {
         accounts: List<Account>,
         mode: Mode,
     ): List<Account> {
+        val filesDir = ApplicationLoader.applicationContext.filesDir
+        return SessionRestoreWorkspace.use(filesDir) { unzipTarget ->
+            readAccountsFromZip(activity, zipFile, accounts, mode, filesDir, unzipTarget)
+        }
+    }
+
+    private fun readAccountsFromZip(
+        activity: FragmentActivity,
+        zipFile: Uri,
+        accounts: List<Account>,
+        mode: Mode,
+        filesDir: File,
+        unzipTarget: File,
+    ): List<Account> {
         val result = mutableListOf<Account>()
         val importedUserIds = mutableListOf<Long>()
         val onlyReturn = mode == Mode.ONLY_RETURN
-
-        val context = ApplicationLoader.applicationContext
-        val filesDir = context.filesDir
-        val unzipTarget = File(filesDir, IMPORT_TEMP_DIR)
-        if (unzipTarget.exists()) {
-            val deleted = unzipTarget.deleteRecursively()
-            if (!deleted) {
-                throw IOException("Failed to clear export directory: $unzipTarget")
-            }
-        }
-        unzipTarget.mkdirs()
 
         // 0. Unzip the archive
         unzipZip(activity, zipFile, unzipTarget)

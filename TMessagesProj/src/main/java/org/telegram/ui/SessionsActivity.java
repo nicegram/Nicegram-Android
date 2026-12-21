@@ -881,7 +881,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
         ttlRow = -1;
         ttlDivideRow = -1;
 
-        if (currentType == 0 /*&& getMessagesController().qrLoginCamera*/) { // ng qr login
+        if (currentType == 0) { // ng qr login
             qrCodeRow = rowCount++;
             qrCodeDividerRow = rowCount++;
         }

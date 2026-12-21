@@ -12,7 +12,6 @@ import com.appvillis.core_domain.usecase.call
 import com.appvillis.core_navigation.CallsRoute
 import com.appvillis.feature_calls.R
 import com.appvillis.feature_calls.api.NicegramCallBarView
-import com.appvillis.feature_calls.api.NicegramCallServiceLauncher
 import dagger.hilt.EntryPoints
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -52,7 +51,7 @@ object NicegramCallsHelper {
         val appContext = context.applicationContext
         val entryPoint = entryPoint(appContext)
         entryPoint.appScope().launch(entryPoint.dispatchersProvider().main() + exceptionHandler) {
-            if (entryPoint.handleNicegramCallPushUseCase()(data)) NicegramCallServiceLauncher.start(appContext)
+            entryPoint.handleNicegramCallPushUseCase()(data)
         }
         return true
     }

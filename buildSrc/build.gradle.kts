@@ -13,9 +13,9 @@ gradlePlugin {
             id = "org.telegram.build-app-plugin"
             implementationClass = "org.telegram.plugin.TelegramBuildAppPlugin"
         }
-        register("testGenerator") {
-            id = "test-generator"
-            implementationClass = "com.example.TestGeneratorPlugin"
+        register("schemeTests") {
+            id = "org.telegram.scheme-tests"
+            implementationClass = "org.telegram.schemetests.SchemeTestsPlugin"
         }
     }
 }
@@ -25,22 +25,13 @@ repositories {
     mavenCentral()
     gradlePluginPortal()
 }
-/*
-val checkEmojiKeyboard by tasks.registering(GenerateSchemeTask::class) {
-
-}
-*/
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    compilerOptions {
-        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_1_9)
-        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_1_9)
-    }
     incremental = false
 }
 
 dependencies {
     implementation(gradleApi())
-    implementation("com.android.tools.build:gradle:8.13.2")
+    implementation("com.android.tools.build:gradle:9.5.2")
     // nicegram: AGP drags in javapoet 1.10.0, and buildSrc's runtime classpath is prepended
     // to the buildscript classloader — that shadows the 1.13.0 Hilt needs for
     // ClassName.canonicalName() and breaks hiltAggregateDeps. Pin the newer one here.

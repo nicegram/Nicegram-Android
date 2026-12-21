@@ -99,6 +99,14 @@ public class PasscodeViewDialog extends Dialog {
         AndroidUtilities.setLightNavigationBar(this, false);
     }
 
+    // region ng NCG-13665: Release the passcode window when its host is destroyed
+    public void ngRelease() {
+        if (!isShowing()) return;
+        passcodeView.setDelegate(null);
+        passcodeView.onHidden();
+    }
+    // endregion ng NCG-13665
+
     @Override
     public void onBackPressed() {
         if (passcodeView.onBackPressed()) {

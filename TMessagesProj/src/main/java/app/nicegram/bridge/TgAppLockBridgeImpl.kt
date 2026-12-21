@@ -55,6 +55,7 @@ class TgAppLockBridgeImpl @Inject constructor() : TgAppLockBridge {
             return
         }
         if (activity.isFinishing || activity.isDestroyed) return
+        shown?.ngRelease()
         val dialog = TaskPasscodeDialog(activity)
         dialogs[activity] = dialog
         dialog.passcodeView.ngPromptOnHostActivity = true
@@ -83,7 +84,7 @@ class TgAppLockBridgeImpl @Inject constructor() : TgAppLockBridge {
     }
 
     override fun release(activity: Activity) {
-        dialogs.remove(activity)
+        dialogs.remove(activity)?.ngRelease()
     }
 
     private fun switchAwayFromHiddenAccount(): Boolean {
